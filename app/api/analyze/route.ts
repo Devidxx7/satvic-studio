@@ -758,12 +758,13 @@ export async function POST(request: Request) {
         getBlob(originalBlobUrl, { access: 'private', useCache: false }),
         getBlob(dubbedBlobUrl, { access: 'private', useCache: false }),
       ]);
-      if (!originalBlob || originalBlob.statusCode !== 200) return NextResponse.json({ error: 'The original uploaded video could not be downloaded from Blob storage.' }, { status: 404 });
-      if (!dubbedBlob || dubbedBlob.statusCode !== 200) return NextResponse.json({ error: 'The saved dubbed video could not be downloaded from Blob storage.' }, { status: 404 });
+      if (!originalBlob || originalBlob.statusCode !== 200 || !originalBlob.blob.size) return NextResponse.json({ error: 'The original video is missing or empty in Blob storage. Upload the original video again before retrying QA.' }, { status: 409 });
+      if (!dubbedBlob || dubbedBlob.statusCode !== 200 || !dubbedBlob.blob.size) return NextResponse.json({ error: 'The saved dubbed video is missing or empty in Blob storage.' }, { status: 409 });
       const [originalBytes, dubbedBytes] = await Promise.all([
         readBlobStream(originalBlob.stream),
         readBlobStream(dubbedBlob.stream),
       ]);
+      if (!originalBytes.byteLength || !dubbedBytes.byteLength) return NextResponse.json({ error: 'One of the videos could not be read from Blob storage. Restore the missing video and retry QA.' }, { status: 409 });
       original = new File([originalBytes], String(json.originalName || 'source.mp4'), { type: originalBlob.blob.contentType || 'video/mp4' });
       dubbed = new File([dubbedBytes], 'dub.mp4', { type: dubbedBlob.blob.contentType || 'video/mp4' });
     }
