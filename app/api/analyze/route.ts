@@ -662,6 +662,11 @@ export async function POST(request: Request) {
   let historyUserId = '';
   let historyManagedByWorkflow = false;
   let historySupabase: any = null;
+  const updateWorkflowProgress = async (values: Record<string, unknown>) => {
+    if (!historyJobId || !historySupabase || !historyUserId) return;
+    const { error } = await historySupabase.from('qa_jobs').update({ ...values, updated_at: new Date().toISOString() }).eq('id', historyJobId).eq('user_id', historyUserId);
+    if (error) throw error;
+  };
   let checkpoint: QaCheckpoint = {};
   let checkpointSave = Promise.resolve();
   let checkpointUrl = '';
@@ -860,6 +865,7 @@ export async function POST(request: Request) {
     }
     if (!originalResult || !dubbedResult) {
       markStage(generatedBySarvam ? 'Transcribing original and dubbed media with Saaras' : dubbedResult ? 'Transcribing source with Sarvam' : 'Transcribing source and dubbed media with Sarvam');
+      await updateWorkflowProgress({ workflow_stage: 'saaras_transcription' });
       updateAnalysisProgress(progressId, stage, 24);
       const transcriptionJobCallbacks = (track: 'original' | 'dubbed') => ({
         onJobStarted: async (jobId: string) => {
@@ -881,6 +887,7 @@ export async function POST(request: Request) {
       dubbedResult = newDubResult;
     }
     if (!originalResult || !dubbedResult) throw new Error('Sarvam Saaras did not return both source and dubbed transcripts.');
+    await updateWorkflowProgress({ workflow_stage: 'transcripts_complete' });
     if (generatedBySarvam && dubbedScriptResult) checkpoint.dubbedScriptResult = dubbedScriptResult;
     markStage('Preparing transcript and audio evidence');
     updateAnalysisProgress(progressId, stage, 66);
@@ -892,6 +899,7 @@ export async function POST(request: Request) {
     checkpoint.dubAudio = dubAudio;
     await persistCheckpoint();
     markStage('Gemini checking transcript and audio in parallel');
+    await updateWorkflowProgress({ workflow_stage: 'gemini_voice_review' });
     updateAnalysisProgress(progressId, stage, 82);
     let textFindings: AudioFinding[] = checkpoint.textFindings || [];
     const transcriptModelsUsed = new Set<string>(checkpoint.transcriptReviewModels || []);
@@ -933,8 +941,10 @@ export async function POST(request: Request) {
         backTranslation = checkpoint.backTranslation;
         transcriptCrossCheckAvailable = true;
         transcriptCrossCheckError = null;
+        await updateWorkflowProgress({ transcript_review_completed: true });
         return;
       }
+      await updateWorkflowProgress({ workflow_stage: 'transcript_comparison' });
       checkpoint.backTranslation = undefined;
       backTranslation = '';
       checkpoint.textReviewAttempted = true;
@@ -963,6 +973,7 @@ export async function POST(request: Request) {
         transcriptCrossCheckError = null;
         checkpoint.transcriptCrossCheckError = null;
         if (!checkpoint.textReviewComplete) throw new Error('Gemini transcript cross-check did not review every transcript passage.');
+        await updateWorkflowProgress({ transcript_review_completed: true });
       } catch (error) {
         transcriptCrossCheckAvailable = false;
         transcriptCrossCheckError = error instanceof Error ? error.message.slice(0, 500) : 'Unknown Gemini error';
@@ -987,7 +998,10 @@ export async function POST(request: Request) {
       checkpoint.audioReviewChunks ||= {};
       checkpoint.audioReviewChunkCount = chunkCount;
       await persistCheckpoint();
-      if (checkpoint.audioReviewComplete) return checkpoint.audioFindings || [];
+      if (checkpoint.audioReviewComplete) {
+        await updateWorkflowProgress({ voice_review_completed: true });
+        return checkpoint.audioFindings || [];
+      }
       for (let index = 0; index < chunkCount; index += 1) {
         const chunkKey = String(index);
         const hasFindings = Object.prototype.hasOwnProperty.call(checkpoint.audioReviewChunks, chunkKey);
@@ -1005,6 +1019,7 @@ export async function POST(request: Request) {
       checkpoint.audioReviewComplete = true;
       checkpoint.audioFindings = Object.values(checkpoint.audioReviewChunks).flat();
       await persistCheckpoint();
+      await updateWorkflowProgress({ voice_review_completed: true });
       return checkpoint.audioFindings;
     };
     if (!originalResult || !dubbedResult) throw new Error('Both source and dubbed transcripts are required for QA.');
@@ -1072,7 +1087,7 @@ export async function POST(request: Request) {
       report.dubbedVideoUrl = historyDubbedUrl;
       const stored = await put(`satvic-users/${historyUserId}/satvic-jobs/${crypto.randomUUID()}-qa-report.json`, JSON.stringify(report), { access: 'private', contentType: 'application/json', addRandomSuffix: true });
       const reviewWarning = report.reviewComplete ? null : `QA review incomplete: ${transcriptCrossCheckError || reviewCoverageWarnings.join(' ') || 'The transcript cross-check or timing coverage did not complete.'}`;
-      await historySupabase.from('qa_jobs').update({ report_blob_url: stored.url, status: 'completed', issue_count: combinedFindings.length, error_message: reviewWarning, updated_at: new Date().toISOString() }).eq('id', historyJobId);
+      await historySupabase.from('qa_jobs').update({ report_blob_url: stored.url, status: 'completed', workflow_stage: 'completed', voice_review_completed: checkpoint.audioReviewComplete === true, transcript_review_completed: transcriptCrossCheckAvailable, issue_count: combinedFindings.length, error_message: reviewWarning, updated_at: new Date().toISOString() }).eq('id', historyJobId);
       if (checkpointUrl) {
         await deleteBlob(checkpointUrl).catch(error => console.warn('[api/analyze] Could not remove the completed QA checkpoint.', error));
       }

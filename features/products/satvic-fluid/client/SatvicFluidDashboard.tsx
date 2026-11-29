@@ -17,7 +17,8 @@ import {
 import { qaJobProjectStatus, qaProjectStatus } from '@/lib/qa/review-status';
 
 type Issue = { title: string; detail: string; time?: string; source?: string; severity: 'critical' | 'review' | 'info'; category?: string; sourceStart?: number; sourceEnd?: number; dubStart?: number; dubEnd?: number; evidenceStatus?: 'cross-checked' | 'audio-only' | 'transcript-only' | 'visual-only'; sourceQuote?: string; dubQuote?: string; backTranslationQuote?: string };
-type Project = { title: string; source: string; target: string; status: 'Needs review' | 'In progress' | 'Ready' | 'Failed' | 'Example'; issues: number; date: string; createdAt?: string; updatedAt?: string; videoType?: VideoFormType | null; color: string; initials: string; jobId?: string; folderId?: string; completedSeconds?: number; sourceDurationSeconds?: number; workflowMode?: 'sarvam' | 'review'; errorMessage?: string; originalVideoUrl?: string | null; dubbedVideoUrl?: string | null; dubbedAvailable?: boolean; isExample?: boolean; readOnly?: boolean };
+type WorkflowProgressStage = 'uploaded' | 'sending_to_sarvam' | 'dubbing' | 'dubbing_complete' | 'saaras_transcription' | 'transcripts_complete' | 'gemini_voice_review' | 'transcript_comparison' | 'completed';
+type Project = { title: string; source: string; target: string; status: 'Needs review' | 'In progress' | 'Ready' | 'Failed' | 'Example'; issues: number; date: string; createdAt?: string; updatedAt?: string; videoType?: VideoFormType | null; color: string; initials: string; jobId?: string; folderId?: string; completedSeconds?: number; sourceDurationSeconds?: number; workflowMode?: 'sarvam' | 'review'; workflowStage?: WorkflowProgressStage | null; voiceReviewCompleted?: boolean; transcriptReviewCompleted?: boolean; emailNotificationsEnabled?: boolean; notificationEmail?: string; errorMessage?: string; originalVideoUrl?: string | null; dubbedVideoUrl?: string | null; dubbedAvailable?: boolean; isExample?: boolean; readOnly?: boolean };
 type VideoFormType = 'short' | 'long';
 type ProjectFolder = { id: string; name: string; created_at: string; video_type: VideoFormType | null; feedback_form_url?: string | null; feedback_sheet_url?: string | null; is_shared: boolean; is_owner: boolean; source_url?: string | null; target_languages?: string[] | null; video_manager_request_id?: string | null };
 type FolderProgress = { total: number; dubbed: number; qaReports: number; inProgress: number; needsReview: number; failed: number };
@@ -32,6 +33,117 @@ const initialProjects: Project[] = [];
 const emptyFolderProgress: FolderProgress = { total: 0, dubbed: 0, qaReports: 0, inProgress: 0, needsReview: 0, failed: 0 };
 const exampleProject: Project = { title: 'Hindi–Marathi', source: 'Hindi', target: 'Marathi', status: 'Example', issues: 0, date: 'Shared demo', color: 'lilac', initials: 'HI', isExample: true };
 const issues: Issue[] = [];
+
+type WorkflowStepState = 'done' | 'active' | 'waiting' | 'failed' | 'incomplete';
+type WorkflowStep = { id: WorkflowProgressStage; title: string; detail: string; milestone?: boolean };
+
+function workflowStepsFor(project: Project): WorkflowStep[] {
+  if (project.workflowMode === 'review') {
+    return [
+      { id: 'uploaded', title: 'Videos uploaded', detail: 'Original and dubbed videos are in your project.', milestone: true },
+      { id: 'saaras_transcription', title: 'Saaras transcription', detail: 'Both audio tracks are being transcribed.' },
+      { id: 'transcripts_complete', title: 'Transcripts ready', detail: 'Source and dubbed transcripts are ready.', milestone: true },
+      { id: 'gemini_voice_review', title: 'Gemini voice review', detail: 'Listening for meaning, pronunciation, and audio issues.' },
+      { id: 'transcript_comparison', title: 'Transcript comparison', detail: 'Checking the original against the dub.' },
+      { id: 'completed', title: 'QA complete', detail: 'Your report is ready.', milestone: true },
+    ];
+  }
+  return [
+    { id: 'uploaded', title: 'Video uploaded', detail: 'Your source video is stored securely.', milestone: true },
+    { id: 'sending_to_sarvam', title: 'Sending to Sarvam', detail: 'Preparing the source for dubbing.' },
+    { id: 'dubbing', title: 'Sarvam dubbing', detail: 'The dubbed video is being created.' },
+    { id: 'dubbing_complete', title: 'Dubbing complete', detail: 'The dubbed video is ready.', milestone: true },
+    { id: 'saaras_transcription', title: 'Saaras transcription', detail: 'Both the original and dubbed videos are being transcribed.' },
+    { id: 'transcripts_complete', title: 'Transcripts ready', detail: 'Both transcripts are ready for review.', milestone: true },
+    { id: 'gemini_voice_review', title: 'Gemini voice review', detail: 'Listening to both tracks for spoken issues.' },
+    { id: 'transcript_comparison', title: 'Transcript comparison', detail: 'Comparing what was said in the source and dub.' },
+    { id: 'completed', title: 'QA complete', detail: 'Your report is ready.', milestone: true },
+  ];
+}
+
+function workflowStepState(project: Project, step: WorkflowStep, steps: WorkflowStep[]): WorkflowStepState {
+  const finished = project.status === 'Ready' || project.status === 'Needs review';
+  const currentIndex = project.workflowStage ? steps.findIndex(item => item.id === project.workflowStage) : -1;
+  const stepIndex = steps.findIndex(item => item.id === step.id);
+
+  if (step.id === 'gemini_voice_review' && project.voiceReviewCompleted === true) return 'done';
+  if (step.id === 'transcript_comparison' && project.transcriptReviewCompleted === true) return 'done';
+  const isAiReview = step.id === 'gemini_voice_review' || step.id === 'transcript_comparison';
+  const aiReviewIncomplete = step.id === 'gemini_voice_review'
+    ? project.voiceReviewCompleted === false
+    : project.transcriptReviewCompleted === false;
+  if (isAiReview && aiReviewIncomplete && project.status === 'In progress'
+    && (project.workflowStage === 'gemini_voice_review' || project.workflowStage === 'transcript_comparison')) return 'active';
+  if (finished && currentIndex < 0) return 'done';
+  if (finished && step.id === 'gemini_voice_review' && project.voiceReviewCompleted === undefined) return 'done';
+  if (finished && step.id === 'transcript_comparison' && project.transcriptReviewCompleted === undefined) return 'done';
+  if (finished && (step.id === 'gemini_voice_review' && project.voiceReviewCompleted === false
+    || step.id === 'transcript_comparison' && project.transcriptReviewCompleted === false)) return 'incomplete';
+  if (project.status === 'Failed' && project.workflowStage) {
+    const currentStep = steps.find(item => item.id === project.workflowStage);
+    const failedIndex = currentStep?.milestone && currentStep.id !== 'completed' ? currentIndex + 1 : currentIndex;
+    if (stepIndex === failedIndex) return 'failed';
+  }
+  if (project.workflowStage && currentIndex > stepIndex) return 'done';
+  if (project.workflowStage === step.id) {
+    if (step.milestone) return 'done';
+    return project.status === 'Failed' ? 'failed' : 'active';
+  }
+  if (step.id === 'completed') {
+    if (finished) return 'done';
+    return project.status === 'Failed' ? 'failed' : 'waiting';
+  }
+  if (!project.workflowStage && project.status === 'In progress') {
+    return step.id === 'uploaded' ? 'done' : step.id === (project.workflowMode === 'review' ? 'saaras_transcription' : 'sending_to_sarvam') ? 'active' : 'waiting';
+  }
+  if (project.status === 'Failed' && currentIndex < 0) {
+    const failureStep = project.workflowMode === 'sarvam' && !project.dubbedAvailable ? 'sending_to_sarvam' : 'saaras_transcription';
+    return step.id === failureStep ? 'failed' : stepIndex < steps.findIndex(item => item.id === failureStep) ? 'done' : 'waiting';
+  }
+  return 'waiting';
+}
+
+function WorkflowProgressDock({ project, onClose }: { project: Project; onClose: () => void }) {
+  const steps = workflowStepsFor(project);
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [onClose]);
+
+  return (
+    <div className="workflow-progress-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+      <section className="workflow-progress-dock" role="dialog" aria-modal="true" aria-labelledby="workflow-progress-title">
+        <header className="workflow-progress-header">
+          <div>
+            <span className="section-kicker">VIDEO PROGRESS</span>
+            <h2 id="workflow-progress-title">{project.title}</h2>
+            <p>{project.status === 'In progress'
+              ? project.emailNotificationsEnabled && project.notificationEmail
+                ? `We’ll email ${project.notificationEmail} when dubbing and QA are complete.`
+                : 'Progress is saved here. Email updates are not configured for this account.'
+              : project.status === 'Failed' ? 'This job stopped before all steps finished.' : 'The workflow is complete. Open the project to view its report.'}</p>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close progress"><X size={18}/></button>
+        </header>
+        <ol className="workflow-progress-list">
+          {steps.map(step => {
+            const state = workflowStepState(project, step, steps);
+            return <li className={`workflow-progress-step ${state}`} key={step.id}>
+              <span className="workflow-progress-mark" aria-hidden="true">
+                {state === 'done' ? <Check size={14}/> : state === 'active' ? <LoaderCircle size={14} className="spin"/> : state === 'failed' ? <AlertCircle size={14}/> : state === 'incomplete' ? <AlertCircle size={14}/> : <span/>}
+              </span>
+              <span className="workflow-progress-copy"><b>{step.title}</b><small>{state === 'failed' ? project.errorMessage || 'This step could not be completed.' : state === 'incomplete' ? 'This check needs attention in the QA report.' : step.detail}</small></span>
+              <span className="workflow-progress-state">{state === 'done' ? 'Done' : state === 'active' ? 'In progress' : state === 'failed' ? 'Stopped' : state === 'incomplete' ? 'Needs review' : 'Waiting'}</span>
+            </li>;
+          })}
+        </ol>
+      </section>
+    </div>
+  );
+}
 
 const languages = ['Tamil', 'Telugu', 'Gujarati', 'Kannada', 'Bengali', 'Marathi', 'Punjabi', 'Malayalam', 'Hindi', 'English', 'Assamese', 'Odia'];
 const cx = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' ');
@@ -204,6 +316,7 @@ export default function SatvicFluidDashboard({ initialAccountEmail = '', initial
   const [downloadingProjectId, setDownloadingProjectId] = useState<string | null>(null);
   const [modal, setModal] = useState(false);
   const [details, setDetails] = useState<Project | null>(null);
+  const [progressProjectId, setProgressProjectId] = useState<string | null>(null);
   const [reportPage, setReportPage] = useState(false);
   const [reportDeleteConfirmOpen, setReportDeleteConfirmOpen] = useState(false);
   const [notice, setNotice] = useState('');
@@ -272,6 +385,7 @@ export default function SatvicFluidDashboard({ initialAccountEmail = '', initial
     (project.status === 'Ready' || project.status === 'Needs review'),
   ).length, [projects]);
   const showSarvamGuide = jobHistoryState === 'ready' && completedSarvamDubs < 4;
+  const progressProject = progressProjectId ? projects.find(project => project.jobId === progressProjectId) : null;
   const continueWorkflowInProject = (folderId: string) => {
     setGenerationMode(isSarvamWorkflow ? 'sarvam' : 'existing');
     setSpeakerCount('');
@@ -371,7 +485,7 @@ export default function SatvicFluidDashboard({ initialAccountEmail = '', initial
         if (!response.ok) throw new Error(body.error || 'Could not load account history.');
         if (!active) return;
         setAccountEmail(body.userEmail || '');
-        const jobs = (body.jobs || []) as Array<{ id: string; run_id: string | null; project_name: string; source_language: string; target_language: string; video_type?: VideoFormType | null; folder_id?: string | null; original_video_url?: string | null; dubbed_available?: boolean; created_at: string; updated_at?: string; status: string; issue_count?: number; error_message?: string | null; read_only?: boolean }>;
+        const jobs = (body.jobs || []) as Array<{ id: string; run_id: string | null; project_name: string; source_language: string; target_language: string; video_type?: VideoFormType | null; folder_id?: string | null; original_video_url?: string | null; dubbed_available?: boolean; created_at: string; updated_at?: string; status: string; workflow_mode?: 'sarvam' | 'review' | null; workflow_stage?: WorkflowProgressStage | null; voice_review_completed?: boolean; transcript_review_completed?: boolean; issue_count?: number; error_message?: string | null; read_only?: boolean }>;
         const updates = await Promise.all(jobs.filter(job => ['running', 'queued'].includes(job.status)).map(async job => {
           const response = await fetch(`/api/jobs/${encodeURIComponent(job.run_id || job.id)}`, { cache: 'no-store' });
           const body = await response.json().catch(() => ({}));
@@ -392,7 +506,7 @@ export default function SatvicFluidDashboard({ initialAccountEmail = '', initial
           const completionMs = job.updated_at ? Date.parse(job.updated_at) - Date.parse(job.created_at) : NaN;
           const cleanCompletedJob = job.status === 'completed' && !job.issue_count && !job.error_message;
           const status: Project['status'] = qaJobProjectStatus({ status: job.status, issueCount: job.issue_count, errorMessage: job.error_message });
-          return { title: job.project_name, source: job.source_language, target: job.target_language, status, issues: job.issue_count || 0, date: new Date(job.created_at).toLocaleDateString(), createdAt: job.created_at, updatedAt: job.updated_at, videoType: job.video_type ?? null, color: 'lilac', initials: job.project_name.slice(0, 2).toUpperCase(), jobId: job.run_id || job.id, folderId: job.folder_id || undefined, workflowMode: job.run_id ? 'sarvam' as const : 'review' as const, originalVideoUrl: job.original_video_url || null, dubbedAvailable: Boolean(job.dubbed_available), completedSeconds: (job.status === 'completed' || job.status === 'failed') && Number.isFinite(completionMs) && completionMs >= 0 ? Math.round(completionMs / 1000) : undefined, errorMessage: cleanCompletedJob ? undefined : job.error_message || undefined, readOnly: Boolean(job.read_only) };
+          return { title: job.project_name, source: job.source_language, target: job.target_language, status, issues: job.issue_count || 0, date: new Date(job.created_at).toLocaleDateString(), createdAt: job.created_at, updatedAt: job.updated_at, videoType: job.video_type ?? null, color: 'lilac', initials: job.project_name.slice(0, 2).toUpperCase(), jobId: job.run_id || job.id, folderId: job.folder_id || undefined, workflowMode: job.workflow_mode || (job.run_id ? 'sarvam' as const : 'review' as const), workflowStage: job.workflow_stage || null, voiceReviewCompleted: job.voice_review_completed, transcriptReviewCompleted: job.transcript_review_completed, emailNotificationsEnabled: Boolean(body.emailNotificationsEnabled), notificationEmail: body.userEmail || '', originalVideoUrl: job.original_video_url || null, dubbedAvailable: Boolean(job.dubbed_available), completedSeconds: (job.status === 'completed' || job.status === 'failed') && Number.isFinite(completionMs) && completionMs >= 0 ? Math.round(completionMs / 1000) : undefined, errorMessage: cleanCompletedJob ? undefined : job.error_message || undefined, readOnly: Boolean(job.read_only) };
         })]);
         jobHistoryLoaded.current = true;
         setJobHistoryState('ready');
@@ -501,6 +615,38 @@ export default function SatvicFluidDashboard({ initialAccountEmail = '', initial
     const matchMapState = !selectedMapState || languagesForIndiaState(selectedMapState).includes(p.target);
     return matchQuery && matchFolder && matchMapState;
   }), [projects, query, activeFolderId, selectedMapState]);
+
+  useEffect(() => {
+    const statusPills = Array.from(document.querySelectorAll<HTMLElement>('.project-table .status-pill'));
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('.project-table tbody tr.project-table-row'));
+    const cleanups: (() => void)[] = [];
+    for (const pill of statusPills) {
+      const row = pill.closest('tr.project-table-row');
+      const rowIndex = row ? rows.indexOf(row as HTMLElement) : -1;
+      const project = visibleProjects[rowIndex];
+      if (!project?.jobId || project.isExample) continue;
+
+      pill.setAttribute('role', 'button');
+      pill.setAttribute('tabindex', '0');
+      pill.setAttribute('aria-label', `View progress for ${project.title}: ${project.status}`);
+      const activate = (event: Event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setProgressProjectId(project.jobId || null);
+      };
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        activate(event);
+      };
+      pill.addEventListener('click', activate);
+      pill.addEventListener('keydown', onKeyDown);
+      cleanups.push(() => {
+        pill.removeEventListener('click', activate);
+        pill.removeEventListener('keydown', onKeyDown);
+      });
+    }
+    return () => cleanups.forEach(cleanup => cleanup());
+  }, [visibleProjects]);
 
   const folderProjects = activeFolderId ? projects.filter(project => project.folderId === activeFolderId && !project.isExample) : projects.filter(project => !project.isExample);
   const folderProgress = useMemo(() => {
@@ -1105,7 +1251,7 @@ export default function SatvicFluidDashboard({ initialAccountEmail = '', initial
         if (!startResponse.ok) throw new Error(startBody.error || 'Could not start the server-side dubbing job.');
         const title = cleanProjectName;
         const createdAt = new Date().toISOString();
-        const project: Project = { title, source, target, status: 'In progress', issues: 0, date: 'Just now', createdAt, updatedAt: createdAt, videoType: workflowVideoType || selectedVideoType, color: 'lilac', initials: title.slice(0, 2).toUpperCase(), jobId: startBody.runId, folderId: projectFolderId || undefined, workflowMode: 'sarvam', sourceDurationSeconds: measuredDurationSeconds || undefined };
+        const project: Project = { title, source, target, status: 'In progress', issues: 0, date: 'Just now', createdAt, updatedAt: createdAt, videoType: workflowVideoType || selectedVideoType, color: 'lilac', initials: title.slice(0, 2).toUpperCase(), jobId: startBody.runId, folderId: projectFolderId || undefined, workflowMode: 'sarvam', workflowStage: 'sending_to_sarvam', voiceReviewCompleted: false, transcriptReviewCompleted: false, emailNotificationsEnabled: Boolean(startBody.emailNotificationsEnabled), notificationEmail: String(startBody.notificationEmail || ''), sourceDurationSeconds: measuredDurationSeconds || undefined };
         if (measuredDurationSeconds) updateCostDuration(project.jobId || title, (measuredDurationSeconds / 60).toFixed(2), projectFolderId || null);
         setProjects(previous => [project, ...previous]);
         setModal(false); setOriginalFile(null); setDubbedFile(null); setProjectName(''); setSpeakerCount(''); setSpeakerCountSource(''); setPreparedOriginalBlobUrl(null); setSpeakerDetection(null); setSpeakerDetectionAttempted(false); setSpeakerDetectionError('');
@@ -1677,6 +1823,7 @@ export default function SatvicFluidDashboard({ initialAccountEmail = '', initial
       {costEstimateOpen && <div className={`cost-estimate-backdrop${costEstimateClosing?' closing':''}`} onMouseDown={event=>{if(event.target===event.currentTarget)closeCostEstimator()}}><section className="cost-estimate-panel" role="dialog" aria-modal="true" aria-labelledby="cost-estimate-title" style={{transformOrigin:`${costDockOrigin.x}px ${costDockOrigin.y}px`}}><header className="cost-estimate-header"><div><div className="section-kicker">PROJECT COST ESTIMATE</div><h2 id="cost-estimate-title">{costEstimateSelectedFolderId ? folders.find(folder=>folder.id===costEstimateSelectedFolderId)?.name || 'Project estimate' : 'All project videos'}</h2><p>{costEstimateDockRows.length} videos{costEstimateSelectedFolderId ? ' in this project' : ' across your project folders'} · adjust the workflow or duration for each video below.</p></div><div className="cost-estimate-header-actions"><button type="button" className="cost-refresh-button" onClick={()=>void refreshCostEstimateDurations()} disabled={costRefreshBusy} aria-label="Refresh video durations" title="Fetch video durations and update the estimates">{costRefreshBusy?<LoaderCircle size={16} className="spin"/>:<RefreshCw size={16}/>}<span>{costRefreshBusy?'Refreshing':'Refresh'}</span></button><button type="button" className="icon-btn" onClick={closeCostEstimator} aria-label="Close cost estimator"><X size={18}/></button></div></header>
         <div className="cost-estimate-folder-detail"><div className="cost-estimate-summary"><article><span>Sarvam dubbing</span><b>{formatEstimate(costEstimateDockTotals.dubbingInr,'INR')}</b><small>Generated-dub workflow only</small></article><article><span>Saaras v4 transcription</span><b>{formatEstimate(costEstimateDockTotals.saarasInr,'INR')}</b><small>Original and dubbed audio tracks</small></article><article><span>Gemini QA</span><b>{usdInrRate === null ? '₹—' : formatEstimate(costEstimateDockTotals.geminiUsd * usdInrRate,'INR')}<small className="cost-inline-usd">{formatEstimate(costEstimateDockTotals.geminiUsd,'USD')}</small></b><small>Transcript and audio review</small></article><article className="cost-total-card"><span>{costEstimateSelectedFolderId ? 'Total project cost' : 'Total workspace cost'}</span><b>{usdInrRate === null ? '₹—' : formatEstimate(costEstimateDockTotals.sarvamInr + costEstimateDockTotals.geminiUsd * usdInrRate,'INR')}</b><small>Dubbing + Saaras + Gemini</small></article></div><div className="cost-estimate-table-wrap"><table className="cost-estimate-table"><thead><tr><th>Video</th><th>Workflow</th><th>Length</th><th>Sarvam dubbing</th><th>Saaras v4 (2 tracks)</th><th>Gemini</th></tr></thead><tbody>{costEstimateDockRows.length?costEstimateDockRows.map(row=><tr key={row.key}><td><b>{row.project.title}</b><small>{folders.find(folder=>folder.id===row.project.folderId)?.name} · {row.project.source} → {row.project.target} · {row.project.status}</small></td><td><select aria-label={`Workflow for ${row.project.title}`} value={row.mode} onChange={event=>setCostWorkflowModes(current=>({...current,[row.key]:event.target.value as 'sarvam'|'review'}))}><option value="sarvam">Sarvam dub + QA</option><option value="review">Existing dub QA</option></select></td><td><label className="cost-duration-field"><input aria-label={`Video length in minutes for ${row.project.title}`} type="number" min="0.01" step="0.1" value={costDurations[row.key]||''} placeholder="Minutes" onChange={event=>updateCostDuration(row.key,event.target.value)}/><span>min</span></label></td><td>{row.dubbingInr===null?'—':formatEstimate(row.dubbingInr,'INR')}</td><td>{row.saarasInr===null?'—':formatEstimate(row.saarasInr,'INR')}</td><td>{row.geminiUsd===null?'—':<>{usdInrRate === null ? '₹—' : formatEstimate(row.geminiUsd * usdInrRate,'INR')}<small className="cost-inline-usd">{formatEstimate(row.geminiUsd,'USD')}</small></>}</td></tr>):<tr><td colSpan={6} className="cost-empty">No videos are saved in this project folder yet.</td></tr>}</tbody></table></div></div>
         <details className="cost-rate-details" open={!costEstimateSelectedFolderId}><summary><Calculator size={14}/> Technologies and estimate assumptions</summary><div className="cost-rate-grid"><label><span>Sarvam dubbing · ₹/min</span><input type="number" min="0" step="0.1" value={costRates.dubbingPerMinute} onChange={event=>setCostRates(current=>({...current,dubbingPerMinute:Number(event.target.value)}))}/></label><label><span>Saaras v4 · ₹/track min</span><input type="number" min="0" step="0.01" value={costRates.speechToTextPerMinute} onChange={event=>setCostRates(current=>({...current,speechToTextPerMinute:Number(event.target.value)}))}/></label><label><span>Gemini input · $/1M tokens</span><input type="number" min="0" step="0.01" value={costRates.geminiInputUsdPerMillion} onChange={event=>setCostRates(current=>({...current,geminiInputUsdPerMillion:Number(event.target.value)}))}/></label><label><span>Gemini output · $/1M tokens</span><input type="number" min="0" step="0.01" value={costRates.geminiOutputUsdPerMillion} onChange={event=>setCostRates(current=>({...current,geminiOutputUsdPerMillion:Number(event.target.value)}))}/></label></div><div className="cost-tech-list"><span><b>Sarvam Dubbing API</b> · dubbing jobs, source duration billed; `editor_flow: false`.</span><span><b>Sarvam Saaras v4</b> · timestamped transcription for both tracks after generated dubs and for both tracks in existing-dub reviews; each track is billed.</span><span><b>Gemini {preflight?.geminiModel || '3.8 Flash'}</b> · transcript comparison and audio listening, estimated from input/output tokens per minute.</span><span><b>FFmpeg, Vercel Workflows, Blob, and Supabase</b> · hosting, processing, transfer, and storage charges are not included.</span></div><p className="cost-rate-note">Rates are estimates and may differ from your provider plan. Sarvam is shown in INR, Gemini in USD. Gemini transcript translation is included in its estimate. Actual token and character usage varies. Excludes GST.</p><div className="cost-source-links"><a href="https://docs.sarvam.ai/api/getting-started/pricing" target="_blank" rel="noreferrer">Sarvam pricing</a><a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noreferrer">Gemini pricing</a></div></details><footer className="cost-estimate-footer"><span>Video estimates are saved in this browser for each project folder.</span><button type="button" onClick={closeCostEstimator}>Done</button></footer></section></div>}
+      {progressProject && typeof document !== 'undefined' && createPortal(<WorkflowProgressDock project={progressProject} onClose={()=>setProgressProjectId(null)} />, document.body)}
       {notice && <div className="toast"><Check size={16}/><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Dismiss"><X size={15}/></button></div>}
 
       {modal && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&(!busy||canCancelSpeakerCheck))void closeNewProjectModal()}}><form className="create-modal" onSubmit={runAnalysis}>

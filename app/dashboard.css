@@ -1718,6 +1718,44 @@ body:has(.app-shell.product-satvic-fluid[data-mode=dark]){background-color:#0d11
 :root[data-dashboard-mode=dark] .project-actions-menu button:hover,:root[data-dashboard-mode=dark] .project-actions-menu .project-folder-select:hover{background:#262c36!important}
 :root[data-dashboard-mode=dark] .project-actions-menu .project-delete-option{color:#ff7b72!important}
 :root[data-dashboard-mode=dark] .project-actions-menu .project-delete-confirm{background:#da3633!important;color:#fff!important}
+
+.project-table .status-pill[role=button]{cursor:pointer}
+.project-table .status-pill[role=button]:focus-visible{outline:2px solid var(--studio-accent,#66806a);outline-offset:3px}
+.workflow-progress-backdrop{position:fixed;z-index:3000;inset:0;display:grid;place-items:center;padding:18px;background:rgba(32,33,31,.38);backdrop-filter:blur(3px);animation:workflow-progress-fade .16s ease-out}
+.workflow-progress-dock{width:min(470px,calc(100vw - 32px));max-height:min(680px,calc(100dvh - 36px));overflow:auto;padding:23px;border:1px solid #e6e8e3;border-radius:18px;background:#fff;color:#252622;box-shadow:0 24px 70px #171a1730;font-family:"Matter";animation:workflow-progress-rise .18s ease-out}
+.workflow-progress-header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding-bottom:18px;border-bottom:1px solid #eceee9}
+.workflow-progress-header h2{margin:8px 0 5px;color:#252622;font:500 21px/1.2 "Matter";letter-spacing:-.025em}
+.workflow-progress-header p{margin:0;color:#777a74;font:400 12px/1.5 "Matter"}
+.workflow-progress-header .icon-btn{flex:none}
+.workflow-progress-list{display:grid;gap:0;margin:17px 0 0;padding:0;list-style:none}
+.workflow-progress-step{position:relative;display:grid;grid-template-columns:26px minmax(0,1fr) auto;align-items:start;gap:10px;min-height:60px}
+.workflow-progress-step:not(:last-child)::after{position:absolute;top:24px;bottom:-1px;left:11px;width:1px;background:#e7e9e4;content:""}
+.workflow-progress-mark{position:relative;z-index:1;display:grid;width:24px;height:24px;place-items:center;border:1px solid #e3e5e0;border-radius:50%;background:#fff;color:#83867f}
+.workflow-progress-step.done .workflow-progress-mark{border-color:#d6e5d7;background:#eff6ef;color:#4f7956}
+.workflow-progress-step.active .workflow-progress-mark{border-color:color-mix(in srgb,var(--studio-accent,#66806a) 32%,#fff);background:color-mix(in srgb,var(--studio-accent,#66806a) 9%,#fff);color:var(--studio-accent-deep,#355442)}
+.workflow-progress-step.failed .workflow-progress-mark,.workflow-progress-step.incomplete .workflow-progress-mark{border-color:#edd9d6;background:#fbefed;color:#ad5146}
+.workflow-progress-copy{display:grid;gap:3px;min-width:0;padding:2px 0 12px}
+.workflow-progress-copy b{color:#353731;font:500 12px/1.35 "Matter"}
+.workflow-progress-copy small{color:#858880;font:400 10px/1.45 "Matter"}
+.workflow-progress-state{padding-top:4px;color:#92958e;font:400 9px/1.3 "Matter";white-space:nowrap}
+.workflow-progress-step.active .workflow-progress-state{color:var(--studio-accent-deep,#355442);font-weight:500}
+.workflow-progress-step.failed .workflow-progress-state,.workflow-progress-step.incomplete .workflow-progress-state{color:#ad5146}
+.workflow-progress-error{margin:7px 0 0;padding:11px 12px;border:1px solid #f0d9d5;border-radius:10px;background:#fff6f4;color:#9e4139;font:400 11px/1.5 "Matter";overflow-wrap:anywhere}
+@keyframes workflow-progress-fade{from{opacity:0}to{opacity:1}}
+@keyframes workflow-progress-rise{from{opacity:0;transform:translateY(7px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media(max-width:520px){.workflow-progress-dock{padding:19px 16px}.workflow-progress-step{grid-template-columns:26px minmax(0,1fr);gap:8px}.workflow-progress-state{grid-column:2;padding:0 0 11px}.workflow-progress-copy{padding-bottom:2px}}
+@media(prefers-reduced-motion:reduce){.workflow-progress-backdrop,.workflow-progress-dock{animation:none}}
+:root[data-dashboard-mode=dark] .workflow-progress-backdrop{background:rgba(1,4,9,.78)}
+:root[data-dashboard-mode=dark] .workflow-progress-dock{border-color:var(--studio-dark-border,#30363d);background:var(--studio-dark-surface,#161b22);color:var(--studio-dark-text,#e6edf3);box-shadow:none}
+:root[data-dashboard-mode=dark] .workflow-progress-header{border-color:var(--studio-dark-border,#30363d)}
+:root[data-dashboard-mode=dark] .workflow-progress-header h2,:root[data-dashboard-mode=dark] .workflow-progress-copy b{color:var(--studio-dark-text,#e6edf3)}
+:root[data-dashboard-mode=dark] .workflow-progress-header p,:root[data-dashboard-mode=dark] .workflow-progress-copy small,:root[data-dashboard-mode=dark] .workflow-progress-state{color:var(--studio-dark-muted,#8b949e)}
+:root[data-dashboard-mode=dark] .workflow-progress-mark{border-color:var(--studio-dark-border,#30363d);background:var(--studio-dark-raised,#21262d);color:var(--studio-dark-muted,#8b949e)}
+:root[data-dashboard-mode=dark] .workflow-progress-step:not(:last-child)::after{background:var(--studio-dark-border,#30363d)}
+:root[data-dashboard-mode=dark] .workflow-progress-step.done .workflow-progress-mark{border-color:#28633b;background:#173624;color:#7ee787}
+:root[data-dashboard-mode=dark] .workflow-progress-step.active .workflow-progress-mark{border-color:var(--studio-accent,#66806a);background:color-mix(in srgb,var(--studio-accent,#66806a) 17%,var(--studio-dark-raised,#21262d));color:var(--studio-dark-text,#e6edf3)}
+:root[data-dashboard-mode=dark] .workflow-progress-step.active .workflow-progress-state{color:var(--studio-accent,#8ab88d)}
+:root[data-dashboard-mode=dark] .workflow-progress-error{border-color:#6e3030;background:#3d2326;color:#ffb4ab}
 .app-shell.product-satvic-fluid[data-mode=dark] .create-modal .upload-box{border-color:var(--studio-dark-border)!important;background:var(--studio-dark-surface)!important;color:var(--studio-dark-text)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .create-modal .upload-box:hover{border-color:#6e7681!important;background:var(--studio-dark-raised)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .upload-icon{background:var(--studio-dark-raised)!important;color:var(--studio-accent)!important}

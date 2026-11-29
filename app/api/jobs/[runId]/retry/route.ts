@@ -45,7 +45,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ ru
     if (!dubbedBlobUrl) return Response.json({ error: 'The saved dub could not be recovered for this older job. No new Sarvam dub was started.' }, { status: 409 });
     if (!job.original_blob_url) return Response.json({ error: 'The original video is no longer available for QA.' }, { status: 409 });
 
-    const claim = supabase.from('qa_jobs').update({ status: 'queued', error_message: null }).eq('id', job.id).eq('user_id', user.id).eq('status', job.status).not('dubbed_blob_url', 'is', null).select('id').maybeSingle();
+    const claim = supabase.from('qa_jobs').update({ status: 'queued', workflow_stage: 'transcripts_complete', voice_review_completed: false, transcript_review_completed: false, error_message: null }).eq('id', job.id).eq('user_id', user.id).eq('status', job.status).not('dubbed_blob_url', 'is', null).select('id').maybeSingle();
     const { data: claimed, error: claimError } = await claim;
     if (claimError) throw claimError;
     if (!claimed) return Response.json({ error: 'This project is already being retried. Refresh the project in a moment.' }, { status: 409 });

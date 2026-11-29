@@ -25,7 +25,7 @@ export async function POST(request: Request) {
       if (!folder) return Response.json({ error: 'That folder does not belong to your account.' }, { status: 404 });
       if (folder.video_type !== videoType) return Response.json({ error: 'Choose a folder that matches this video format.' }, { status: 400 });
     }
-    const { data, error } = await supabase.from('qa_jobs').insert({ user_id: user.id, folder_id: folderId, video_type: videoType, project_name: projectName, original_name: originalName, source_language: sourceLanguage, target_language: targetLanguage, original_blob_url: originalBlobUrl, dubbed_blob_url: dubbedBlobUrl, status: 'running' }).select('id').single();
+    const { data, error } = await supabase.from('qa_jobs').insert({ user_id: user.id, folder_id: folderId, video_type: videoType, project_name: projectName, original_name: originalName, source_language: sourceLanguage, target_language: targetLanguage, original_blob_url: originalBlobUrl, dubbed_blob_url: dubbedBlobUrl, status: 'running', workflow_mode: 'review', workflow_stage: 'uploaded' }).select('id').single();
     if (error || !data) throw error || new Error('Could not create a saved QA project.');
     return Response.json({ jobId: data.id });
   } catch (error) {

@@ -205,7 +205,7 @@ async function runQaAttempt(input: JobInput, dubbedBlobUrl: string, dubbedSubtit
   const storedReport = await put(`satvic-users/${input.userId}/satvic-jobs/${crypto.randomUUID()}-qa-report.json`, JSON.stringify(report), { access: 'private', contentType: 'application/json', addRandomSuffix: true });
   const reviewComplete = body.reviewComplete === true;
   const reviewWarning = reviewComplete ? null : body.transcriptCrossCheckError || (Array.isArray(body.reviewCoverageWarnings) ? body.reviewCoverageWarnings.join(' ') : '') || 'The transcript cross-check or timing coverage did not complete.';
-  return { reportBlobUrl: storedReport.url, dubbedBlobUrl, issueCount: Array.isArray(body.findings) ? body.findings.length : 0, reviewComplete, reviewWarning };
+  return { reportBlobUrl: storedReport.url, dubbedBlobUrl, issueCount: Array.isArray(body.findings) ? body.findings.length : 0, reviewComplete, voiceReviewComplete: body.audioReviewCompleted === true, transcriptReviewComplete: body.transcriptCrossCheckAvailable === true, reviewWarning };
 }
 
 async function runQa(input: JobInput, dubbedBlobUrl: string, dubbedSubtitleSrt: string | null, reviewRunId?: string) {
@@ -234,14 +234,16 @@ export async function generateAndReview(input: GeneratedJobInput) {
     console.info(`[dubbing-workflow] job=${input.dbJobId} phase=${phase} durationMs=${Date.now() - phaseStartedAt}`);
     phaseStartedAt = Date.now();
   };
-  await updateHistory(input, { status: 'running' });
+  await updateHistory(input, { status: 'running', workflow_stage: 'uploaded' });
   try {
     const hostedOnVercel = Boolean(process.env.VERCEL);
     await sendJobEmail(input, 'started', hostedOnVercel
       ? 'Your video has been accepted and the background workflow has started on Vercel. Dubbing and QA are starting; you can close your browser or turn off your computer. We will email you again when it completes or fails.'
       : 'Your video has been accepted and the background workflow has started locally. Keep this computer and the local development server running until the job finishes.');
     phaseStartedAt = Date.now();
+    await updateHistory(input, { workflow_stage: 'sending_to_sarvam' });
     const { jobId } = await startSarvam(input);
+    await updateHistory(input, { workflow_stage: 'dubbing' });
     logPhase('sarvam-upload-and-start');
     const deadline = Date.now() + 12 * 60 * 60 * 1000;
     let pollCount = 0;
@@ -259,7 +261,7 @@ export async function generateAndReview(input: GeneratedJobInput) {
       downloadSubtitle('subtitleDownloadUrl' in current ? current.subtitleDownloadUrl || null : null),
     ]);
     savedDubbedBlobUrl = dubbedBlobUrl;
-    await updateHistory(input, { dubbed_blob_url: dubbedBlobUrl, status: 'running', error_message: null });
+    await updateHistory(input, { dubbed_blob_url: dubbedBlobUrl, status: 'running', workflow_stage: 'dubbing_complete', error_message: null });
     logPhase('store-dub-video');
     const result = await runQa(input, dubbedBlobUrl, dubbedSubtitleSrt);
     logPhase('qa-and-report-storage');
@@ -269,7 +271,7 @@ export async function generateAndReview(input: GeneratedJobInput) {
       await sendJobEmail(input, 'failed', result.jobError);
       return result;
     }
-    await updateHistory(input, { dubbed_blob_url: result.dubbedBlobUrl, report_blob_url: result.reportBlobUrl, status: 'completed', issue_count: result.issueCount, error_message: result.reviewComplete ? null : `QA review incomplete: ${result.reviewWarning}` });
+    await updateHistory(input, { dubbed_blob_url: result.dubbedBlobUrl, report_blob_url: result.reportBlobUrl, status: 'completed', workflow_stage: 'completed', voice_review_completed: result.voiceReviewComplete, transcript_review_completed: result.transcriptReviewComplete, issue_count: result.issueCount, error_message: result.reviewComplete ? null : `QA review incomplete: ${result.reviewWarning}` });
     await sendJobEmail(input, 'completed', result.reviewComplete ? 'The dubbed video and QA report are ready in Satvic Studio.' : `The audio review finished, but the transcript cross-check or coverage is incomplete: ${result.reviewWarning}`);
     return result;
   } catch (error) {
@@ -284,7 +286,7 @@ export async function generateAndReview(input: GeneratedJobInput) {
 export async function retryQualityReview(input: JobInput & { dubbedBlobUrl: string }) {
   'use workflow';
   const reviewRunId = crypto.randomUUID();
-  await updateHistory(input, { status: 'running', error_message: null });
+  await updateHistory(input, { status: 'running', workflow_stage: 'gemini_voice_review', voice_review_completed: false, transcript_review_completed: false, error_message: null });
   try {
     await sendJobEmail(input, 'started', 'QA is being rerun using the saved Sarvam dub and Saaras transcripts. The video will not be dubbed or transcribed again.');
     const result = await runQa(input, input.dubbedBlobUrl, null, reviewRunId);
@@ -293,7 +295,7 @@ export async function retryQualityReview(input: JobInput & { dubbedBlobUrl: stri
       await sendJobEmail(input, 'failed', result.jobError);
       return result;
     }
-    await updateHistory(input, { dubbed_blob_url: input.dubbedBlobUrl, report_blob_url: result.reportBlobUrl, status: 'completed', issue_count: result.issueCount, error_message: result.reviewComplete ? null : `QA review incomplete: ${result.reviewWarning}` });
+    await updateHistory(input, { dubbed_blob_url: input.dubbedBlobUrl, report_blob_url: result.reportBlobUrl, status: 'completed', workflow_stage: 'completed', voice_review_completed: result.voiceReviewComplete, transcript_review_completed: result.transcriptReviewComplete, issue_count: result.issueCount, error_message: result.reviewComplete ? null : `QA review incomplete: ${result.reviewWarning}` });
     await sendJobEmail(input, 'completed', result.reviewComplete ? 'The QA report for your saved Sarvam dub is ready in Satvic Studio.' : `The audio review finished, but the transcript cross-check or coverage is incomplete: ${result.reviewWarning}`);
     return result;
   } catch (error) {

@@ -35,7 +35,7 @@ export async function POST(request: Request) {
       if (!folder) return Response.json({ error: 'That folder does not belong to your account.' }, { status: 404 });
       if (folder.video_type !== videoType) return Response.json({ error: 'Choose a folder that matches this video format.' }, { status: 400 });
     }
-    const { data: job, error: insertError } = await supabase.from('qa_jobs').insert({ user_id: user.id, folder_id: folderId, video_type: videoType, project_name: projectName, original_name: originalName, source_language: sourceLanguage, target_language: targetLanguage, original_blob_url: originalBlobUrl, status: 'queued' }).select('id').single();
+    const { data: job, error: insertError } = await supabase.from('qa_jobs').insert({ user_id: user.id, folder_id: folderId, video_type: videoType, project_name: projectName, original_name: originalName, source_language: sourceLanguage, target_language: targetLanguage, original_blob_url: originalBlobUrl, status: 'queued', workflow_mode: 'sarvam', workflow_stage: 'uploaded' }).select('id').single();
     if (insertError || !job) throw insertError || new Error('Could not save this job to your history.');
     let run;
     try {
