@@ -12,6 +12,8 @@ import { createAdminClient } from '../../../lib/supabase/admin';
 import { sendGmailJobEmail } from '../../../lib/email/gmail';
 import { appUrl } from '../../../lib/app-url';
 import { hasSupportedTranscriptEvidence, locateTranscriptQuote, transcriptContainsQuote } from '../../../lib/qa/transcript-review';
+import { isChannelId, type ChannelId } from '../../../features/products/registry';
+import { channelJobPath } from '../../../lib/products/channel-scope';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -660,11 +662,12 @@ export async function POST(request: Request) {
   let historySourceLanguage = '';
   let historyTargetLanguage = '';
   let historyUserId = '';
+  let historyChannelId: ChannelId | null = null;
   let historyManagedByWorkflow = false;
   let historySupabase: any = null;
   const updateWorkflowProgress = async (values: Record<string, unknown>) => {
     if (!historyJobId || !historySupabase || !historyUserId) return;
-    const { error } = await historySupabase.from('qa_jobs').update({ ...values, updated_at: new Date().toISOString() }).eq('id', historyJobId).eq('user_id', historyUserId);
+    const { error } = await historySupabase.from('qa_jobs').update({ ...values, updated_at: new Date().toISOString() }).eq('id', historyJobId).eq('user_id', historyUserId).eq('channel_id', historyChannelId);
     if (error) throw error;
   };
   let checkpoint: QaCheckpoint = {};
@@ -677,10 +680,11 @@ export async function POST(request: Request) {
       const checkpointSnapshot = { ...checkpoint };
       delete checkpointSnapshot.sourceAudio;
       delete checkpointSnapshot.dubAudio;
-      const stored = await put(`satvic-users/${historyUserId}/satvic-jobs/${historyJobId}-qa-checkpoint-${crypto.randomUUID()}.json`, JSON.stringify(checkpointSnapshot), { access: 'private', contentType: 'application/json', addRandomSuffix: false });
+      if (!historyChannelId) throw new Error('The saved project has no channel assignment.');
+      const stored = await put(channelJobPath(historyUserId, historyChannelId, `${historyJobId}-qa-checkpoint-${crypto.randomUUID()}.json`), JSON.stringify(checkpointSnapshot), { access: 'private', contentType: 'application/json', addRandomSuffix: false });
       const previousCheckpointUrl = checkpointUrl;
       checkpointUrl = stored.url;
-      const { error } = await historySupabase.from('qa_jobs').update({ report_blob_url: checkpointUrl, updated_at: new Date().toISOString() }).eq('id', historyJobId).eq('user_id', historyUserId);
+      const { error } = await historySupabase.from('qa_jobs').update({ report_blob_url: checkpointUrl, updated_at: new Date().toISOString() }).eq('id', historyJobId).eq('user_id', historyUserId).eq('channel_id', historyChannelId);
       if (error) throw error;
       if (previousCheckpointUrl && previousCheckpointUrl !== checkpointUrl) await deleteBlob(previousCheckpointUrl).catch(error => console.warn('[api/analyze] Could not remove an old checkpoint blob.', error));
     });
@@ -705,14 +709,16 @@ export async function POST(request: Request) {
       historySupabase = workflowAuthorized ? createAdminClient() : await createClient();
       const user = workflowAuthorized ? null : (await historySupabase.auth.getUser()).data.user;
       if (!workflowAuthorized && !user) return NextResponse.json({ error: 'Sign in before saving this analysis.' }, { status: 401 });
-      let savedJobQuery = historySupabase.from('qa_jobs').select('id,user_id,original_blob_url,dubbed_blob_url,report_blob_url').eq('id', historyJobId);
+      let savedJobQuery = historySupabase.from('qa_jobs').select('id,user_id,channel_id,original_blob_url,dubbed_blob_url,report_blob_url').eq('id', historyJobId);
       if (!workflowAuthorized && user) savedJobQuery = savedJobQuery.eq('user_id', user.id);
       const { data: savedJob, error: savedJobError } = await savedJobQuery.maybeSingle();
       if (savedJobError) throw savedJobError;
       if (!savedJob) return NextResponse.json({ error: 'This QA project was not found.' }, { status: 404 });
+      if (!isChannelId(savedJob.channel_id) || (json.channelId !== undefined && json.channelId !== savedJob.channel_id)) return NextResponse.json({ error: 'The channel does not match this saved QA project.' }, { status: 400 });
       if (workflowAuthorized && (!json.userId || savedJob.user_id !== json.userId)) return NextResponse.json({ error: 'The background QA request did not match this project owner.' }, { status: 403 });
       if (String(json.originalBlobUrl || '') !== savedJob.original_blob_url || String(json.dubbedBlobUrl || '') !== savedJob.dubbed_blob_url) return NextResponse.json({ error: 'The uploaded media does not match this saved QA project.' }, { status: 400 });
       historyUserId = savedJob.user_id;
+      historyChannelId = savedJob.channel_id;
       historyNotificationEmail = user?.email || String(json.notificationEmail || '');
       historyOriginalUrl = savedJob.original_blob_url;
       historyDubbedUrl = savedJob.dubbed_blob_url || '';
@@ -1086,9 +1092,10 @@ export async function POST(request: Request) {
     if (historyJobId && historySupabase) {
       report.originalVideoUrl = historyOriginalUrl;
       report.dubbedVideoUrl = historyDubbedUrl;
-      const stored = await put(`satvic-users/${historyUserId}/satvic-jobs/${crypto.randomUUID()}-qa-report.json`, JSON.stringify(report), { access: 'private', contentType: 'application/json', addRandomSuffix: true });
+      if (!historyChannelId) throw new Error('The saved project has no channel assignment.');
+      const stored = await put(channelJobPath(historyUserId, historyChannelId, `${crypto.randomUUID()}-qa-report.json`), JSON.stringify(report), { access: 'private', contentType: 'application/json', addRandomSuffix: true });
       const reviewWarning = report.reviewComplete ? null : `QA review incomplete: ${transcriptCrossCheckError || reviewCoverageWarnings.join(' ') || 'The transcript cross-check or timing coverage did not complete.'}`;
-      await historySupabase.from('qa_jobs').update({ report_blob_url: stored.url, status: 'completed', workflow_stage: 'completed', voice_review_completed: checkpoint.audioReviewComplete === true, transcript_review_completed: transcriptCrossCheckAvailable, issue_count: combinedFindings.length, error_message: reviewWarning, updated_at: new Date().toISOString() }).eq('id', historyJobId);
+      await historySupabase.from('qa_jobs').update({ report_blob_url: stored.url, status: 'completed', workflow_stage: 'completed', voice_review_completed: checkpoint.audioReviewComplete === true, transcript_review_completed: transcriptCrossCheckAvailable, issue_count: combinedFindings.length, error_message: reviewWarning, updated_at: new Date().toISOString() }).eq('id', historyJobId).eq('channel_id', historyChannelId);
       if (checkpointUrl) {
         await deleteBlob(checkpointUrl).catch(error => console.warn('[api/analyze] Could not remove the completed QA checkpoint.', error));
       }
@@ -1113,7 +1120,7 @@ export async function POST(request: Request) {
       ? `Sarvam rejected the transcription request (HTTP 402)${sarvam402Detail ? `: ${sarvam402Detail}` : '.'} Check that SARVAM_API_KEY in this Vercel environment belongs to the account with credits and has transcription access. Your saved dub is safe; retry QA after resolving the Sarvam response.`
       : message;
     if (historyJobId && historySupabase) {
-      await historySupabase.from('qa_jobs').update({ status: resumableProviderIssue ? 'running' : 'failed', error_message: visibleMessage.slice(0, 2000), updated_at: new Date().toISOString() }).eq('id', historyJobId);
+      await historySupabase.from('qa_jobs').update({ status: resumableProviderIssue ? 'running' : 'failed', error_message: visibleMessage.slice(0, 2000), updated_at: new Date().toISOString() }).eq('id', historyJobId).eq('channel_id', historyChannelId);
       if (!historyManagedByWorkflow) await sendGmailJobEmail({
         to: historyNotificationEmail,
         outcome: 'failed',

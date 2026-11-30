@@ -1,6 +1,7 @@
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { createClient } from '../../../../../../lib/supabase/server';
 import { getB2Client, getB2Config } from '../../../../../../lib/b2/client';
+import { channelIdFromUrl } from '../../../../../../lib/products/channel-scope';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -8,12 +9,14 @@ export const maxDuration = 300;
 export async function GET(request: Request, { params }: { params: Promise<{ runId: string }> }) {
   try {
     const { runId } = await params;
-    const track = new URL(request.url).searchParams.get('track');
-    if (!/^[\w-]{8,160}$/.test(runId) || (track !== 'source' && track !== 'dub')) return Response.json({ error: 'Invalid B2 media request.' }, { status: 400 });
+    const requestUrl = new URL(request.url);
+    const channelId = channelIdFromUrl(requestUrl);
+    const track = requestUrl.searchParams.get('track');
+    if (!channelId || !/^[\w-]{8,160}$/.test(runId) || (track !== 'source' && track !== 'dub')) return Response.json({ error: 'Invalid B2 media request.' }, { status: 400 });
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return Response.json({ error: 'Sign in to view this media.' }, { status: 401 });
-    const lookup = supabase.from('qa_jobs').select('id,run_id,original_b2_key,dubbed_b2_key');
+    const lookup = supabase.from('qa_jobs').select('id,run_id,original_b2_key,dubbed_b2_key').eq('channel_id', channelId);
     const { data: job, error } = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(runId)
       ? await lookup.eq('id', runId).maybeSingle()
       : await lookup.eq('run_id', runId).maybeSingle();

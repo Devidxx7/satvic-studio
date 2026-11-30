@@ -1,8 +1,11 @@
 import { createClient } from '../../../../../../lib/supabase/server';
+import { channelIdFromUrl } from '../../../../../../lib/products/channel-scope';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request, context: { params: Promise<{ folderId: string }> }) {
+  const channelId = channelIdFromUrl(new URL(request.url));
+  if (!channelId) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return Response.json({ error: 'Sign in to update project feedback.' }, { status: 401 });
@@ -17,7 +20,7 @@ export async function POST(request: Request, context: { params: Promise<{ folder
     if (!feedbackId || feedbackId.length > 300) return Response.json({ error: 'Choose a valid feedback report.' }, { status: 400 });
 
     const { data: folder, error: folderError } = await supabase.from('qa_folders')
-      .select('id').eq('id', folderId).eq('user_id', user.id).maybeSingle();
+      .select('id').eq('id', folderId).eq('user_id', user.id).eq('channel_id', channelId).maybeSingle();
     if (folderError) throw folderError;
     if (!folder) return Response.json({ error: 'This folder was not found in your account.' }, { status: 404 });
 

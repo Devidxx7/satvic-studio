@@ -5,12 +5,15 @@ import { createClient } from '../../../../../lib/supabase/server';
 import { retryQualityReview } from '../../../../../services/dubbing-workflow';
 import { recoverSavedDubForJob } from '../../../../../lib/jobs/recover-saved-dub';
 import { getB2Client, getB2Config } from '../../../../../lib/b2/client';
+import { channelIdFromUrl, channelJobPath } from '../../../../../lib/products/channel-scope';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-export async function POST(_request: Request, { params }: { params: Promise<{ runId: string }> }) {
+export async function POST(request: Request, { params }: { params: Promise<{ runId: string }> }) {
   try {
+    const channelId = channelIdFromUrl(new URL(request.url));
+    if (!channelId) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
     const { runId } = await params;
     if (!/^[\w-]{8,160}$/.test(runId)) return Response.json({ error: 'Invalid project ID.' }, { status: 400 });
     if (!process.env.BLOB_READ_WRITE_TOKEN || !process.env.GEMINI_API_KEY || !(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY) || !process.env.WORKFLOW_INTERNAL_TOKEN) {
@@ -20,7 +23,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ ru
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return Response.json({ error: 'Sign in before retrying QA.' }, { status: 401 });
     const byId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(runId);
-    const lookup = supabase.from('qa_jobs').select('id,run_id,project_name,original_name,source_language,target_language,original_blob_url,original_b2_key,dubbed_blob_url,report_blob_url,status,error_message,updated_at').eq('user_id', user.id);
+    const lookup = supabase.from('qa_jobs').select('id,run_id,channel_id,project_name,original_name,source_language,target_language,original_blob_url,original_b2_key,dubbed_blob_url,report_blob_url,status,error_message,updated_at').eq('user_id', user.id).eq('channel_id', channelId);
     const { data: job, error: lookupError } = byId ? await lookup.eq('id', runId).maybeSingle() : await lookup.eq('run_id', runId).maybeSingle();
     if (lookupError) throw lookupError;
     if (!job) return Response.json({ error: 'This project was not found in your account.' }, { status: 404 });
@@ -36,14 +39,14 @@ export async function POST(_request: Request, { params }: { params: Promise<{ ru
           const returnedUrl = typeof result?.dubbedBlobUrl === 'string' ? result.dubbedBlobUrl : null;
           if (returnedUrl && /^https:\/\/.+\.blob\.vercel-storage\.com\//.test(returnedUrl)) {
             dubbedBlobUrl = returnedUrl;
-            await supabase.from('qa_jobs').update({ dubbed_blob_url: returnedUrl }).eq('id', job.id).eq('user_id', user.id);
+            await supabase.from('qa_jobs').update({ dubbed_blob_url: returnedUrl }).eq('id', job.id).eq('user_id', user.id).eq('channel_id', channelId);
           }
         }
       } catch { /* Return a clear response if the previous workflow output has expired. */ }
     }
     if (!dubbedBlobUrl && process.env.BLOB_READ_WRITE_TOKEN) {
-      dubbedBlobUrl = await recoverSavedDubForJob({ userId: user.id, jobId: job.id, originalBlobUrl: job.original_blob_url, updatedAt: job.updated_at });
-      if (dubbedBlobUrl) await supabase.from('qa_jobs').update({ dubbed_blob_url: dubbedBlobUrl }).eq('id', job.id).eq('user_id', user.id);
+      dubbedBlobUrl = await recoverSavedDubForJob({ userId: user.id, channelId, jobId: job.id, originalBlobUrl: job.original_blob_url, updatedAt: job.updated_at });
+      if (dubbedBlobUrl) await supabase.from('qa_jobs').update({ dubbed_blob_url: dubbedBlobUrl }).eq('id', job.id).eq('user_id', user.id).eq('channel_id', channelId);
     }
     if (!dubbedBlobUrl) return Response.json({ error: 'The saved dub could not be recovered for this older job. No new Sarvam dub was started.' }, { status: 409 });
     let originalBlobUrl = job.original_blob_url as string | null;
@@ -85,7 +88,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ ru
       }
       const sourceExtension = job.original_name.match(/\.[a-z\d]{1,8}$/i)?.[0] || '.mp4';
       const restoredSource = await put(
-        `satvic-users/${user.id}/satvic-jobs/${job.id}-source-retry${sourceExtension}`,
+        channelJobPath(user.id, channelId, `${job.id}-source-retry${sourceExtension}`),
         archivedSource.Body.transformToWebStream(),
         { access: 'private', contentType: archivedSource.ContentType || 'video/mp4', addRandomSuffix: true, multipart: true },
       );
@@ -93,19 +96,21 @@ export async function POST(_request: Request, { params }: { params: Promise<{ ru
       const { error: restoreError } = await supabase.from('qa_jobs')
         .update({ original_blob_url: originalBlobUrl, updated_at: new Date().toISOString() })
         .eq('id', job.id)
-        .eq('user_id', user.id);
+        .eq('user_id', user.id)
+        .eq('channel_id', channelId);
       if (restoreError) throw new Error(`The original video was restored, but its retry link could not be saved: ${restoreError.message}`);
     }
     if (!originalBlobUrl) {
       return Response.json({ error: 'The original video is no longer available in storage. Upload the original video again before retrying QA.' }, { status: 409 });
     }
 
-    const claim = supabase.from('qa_jobs').update({ status: 'queued', workflow_stage: 'transcripts_complete', voice_review_completed: false, transcript_review_completed: false, error_message: null }).eq('id', job.id).eq('user_id', user.id).eq('status', job.status).not('dubbed_blob_url', 'is', null).select('id').maybeSingle();
+    const claim = supabase.from('qa_jobs').update({ status: 'queued', workflow_stage: 'transcripts_complete', voice_review_completed: false, transcript_review_completed: false, error_message: null }).eq('id', job.id).eq('user_id', user.id).eq('channel_id', channelId).eq('status', job.status).not('dubbed_blob_url', 'is', null).select('id').maybeSingle();
     const { data: claimed, error: claimError } = await claim;
     if (claimError) throw claimError;
     if (!claimed) return Response.json({ error: 'This project is already being retried. Refresh the project in a moment.' }, { status: 409 });
 
     const input = {
+      channelId,
       originalBlobUrl,
       dubbedBlobUrl,
       originalName: job.original_name || `${job.project_name}.mp4`,
@@ -118,12 +123,12 @@ export async function POST(_request: Request, { params }: { params: Promise<{ ru
     };
     try {
       const run = await start(retryQualityReview, [input]);
-      const { error: updateError } = await supabase.from('qa_jobs').update({ run_id: run.runId, status: 'running' }).eq('id', job.id).eq('user_id', user.id);
+      const { error: updateError } = await supabase.from('qa_jobs').update({ run_id: run.runId, status: 'running' }).eq('id', job.id).eq('user_id', user.id).eq('channel_id', channelId);
       if (updateError) throw updateError;
       return Response.json({ runId: run.runId, status: 'running', sarvamRetried: false }, { headers: { 'cache-control': 'no-store' } });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not start the QA retry.';
-      await supabase.from('qa_jobs').update({ status: 'failed', error_message: message }).eq('id', job.id).eq('user_id', user.id);
+      await supabase.from('qa_jobs').update({ status: 'failed', error_message: message }).eq('id', job.id).eq('user_id', user.id).eq('channel_id', channelId);
       throw error;
     }
   } catch (error) {

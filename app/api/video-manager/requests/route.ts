@@ -25,7 +25,7 @@ function isSameOrigin(request: Request) {
   }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const account = await getAccount();
     if ('response' in account) return account.response;
@@ -34,11 +34,15 @@ export async function GET() {
     }
 
     const admin = createAdminClient();
+    const requestedChannel = new URL(request.url).searchParams.get('channelId');
+    if (requestedChannel !== null && !isChannelId(requestedChannel)) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
+    if (account.profile.role === 'Video Dubbing Manager' && !isChannelId(requestedChannel)) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
     let query = admin.from('video_manager_requests')
       .select('id,submitter_name,submitter_email,project_name,channel_id,video_type,source_url,target_languages,status,created_at')
       .order('created_at', { ascending: false })
       .limit(100);
     if (account.profile.role === 'Video Manager') query = query.eq('user_id', account.user.id);
+    if (requestedChannel) query = query.eq('channel_id', requestedChannel);
     const { data, error } = await query;
     if (error) throw error;
     return Response.json({ requests: data || [] }, { headers: { 'cache-control': 'no-store' } });
@@ -56,7 +60,7 @@ export async function PATCH(request: Request) {
     }
     const account = await getAccount();
     if ('response' in account) return account.response;
-    const body = await request.json().catch(() => null) as { id?: unknown; status?: unknown; action?: unknown } | null;
+    const body = await request.json().catch(() => null) as { id?: unknown; status?: unknown; action?: unknown; channelId?: unknown } | null;
     const id = typeof body?.id === 'string' ? body.id : '';
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
       return Response.json({ error: 'Choose a valid video request.' }, { status: 400 });
@@ -82,11 +86,16 @@ export async function PATCH(request: Request) {
     if (account.profile.role !== 'Video Dubbing Manager') {
       return Response.json({ error: 'Only Video Dubbing Managers can update request status.' }, { status: 403 });
     }
+    if (!isChannelId(body?.channelId)) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
+    const admin = createAdminClient();
+    const { data: requestRow, error: requestLookupError } = await admin.from('video_manager_requests')
+      .select('channel_id').eq('id', id).eq('channel_id', body.channelId).maybeSingle();
+    if (requestLookupError) throw requestLookupError;
+    if (!requestRow) return Response.json({ error: 'This request was not found in the selected channel.' }, { status: 404 });
     if (body?.status !== 'in_progress' && body?.status !== 'completed') {
       return Response.json({ error: 'Choose an available request status.' }, { status: 400 });
     }
 
-    const admin = createAdminClient();
     if (body.status === 'in_progress') {
       const { data: folder, error } = await admin.rpc('start_video_manager_request', {
         p_request_id: id,
@@ -103,6 +112,7 @@ export async function PATCH(request: Request) {
     const { data, error } = await admin.from('video_manager_requests')
       .update({ status: body.status })
       .eq('id', id)
+      .eq('channel_id', body.channelId)
       .eq('status', previousStatus)
       .select('id,status')
       .maybeSingle();

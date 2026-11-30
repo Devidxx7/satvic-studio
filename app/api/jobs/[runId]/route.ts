@@ -4,6 +4,7 @@ import { DeleteObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { createClient } from '../../../../lib/supabase/server';
 import { getB2Client, getB2Config } from '../../../../lib/b2/client';
 import { recoverSavedDubForJob } from '../../../../lib/jobs/recover-saved-dub';
+import { channelIdFromUrl } from '../../../../lib/products/channel-scope';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -26,11 +27,11 @@ async function completedResponse(job: Record<string, any>, runId: string) {
     ...report,
     project: job.project_name || report.project,
     originalVideoUrl: job.original_b2_key
-      ? `/api/jobs/${encodeURIComponent(runId)}/b2/media?track=source`
-      : job.original_blob_url ? `/api/jobs/media?runId=${encodeURIComponent(runId)}&url=${encodeURIComponent(job.original_blob_url)}` : null,
+      ? `/api/jobs/${encodeURIComponent(runId)}/b2/media?track=source&channelId=${encodeURIComponent(job.channel_id)}`
+      : job.original_blob_url ? `/api/jobs/media?runId=${encodeURIComponent(runId)}&url=${encodeURIComponent(job.original_blob_url)}&channelId=${encodeURIComponent(job.channel_id)}` : null,
     dubbedVideoUrl: job.dubbed_b2_key
-      ? `/api/jobs/${encodeURIComponent(runId)}/b2/media?track=dub`
-      : job.dubbed_blob_url ? `/api/jobs/media?runId=${encodeURIComponent(runId)}&url=${encodeURIComponent(job.dubbed_blob_url)}` : null,
+      ? `/api/jobs/${encodeURIComponent(runId)}/b2/media?track=dub&channelId=${encodeURIComponent(job.channel_id)}`
+      : job.dubbed_blob_url ? `/api/jobs/media?runId=${encodeURIComponent(runId)}&url=${encodeURIComponent(job.dubbed_blob_url)}&channelId=${encodeURIComponent(job.channel_id)}` : null,
     originalB2Key: job.original_b2_key,
     dubbedB2Key: job.dubbed_b2_key,
     reportB2Key: job.report_b2_key,
@@ -49,14 +50,16 @@ function errorMessage(error: unknown) {
   return 'Could not load this background job.';
 }
 
-export async function GET(_request: Request, { params }: { params: Promise<{ runId: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ runId: string }> }) {
   try {
+    const channelId = channelIdFromUrl(new URL(request.url));
+    if (!channelId) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
     const { runId } = await params;
     if (!/^[\w-]{8,160}$/.test(runId)) return Response.json({ error: 'Invalid background job ID.' }, { status: 400 });
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return Response.json({ error: 'Sign in to view this job.' }, { status: 401 });
-    const jobLookup = supabase.from('qa_jobs').select('id,user_id,run_id,project_name,status,report_blob_url,error_message,original_blob_url,dubbed_blob_url,original_b2_key,dubbed_b2_key,report_b2_key,updated_at');
+    const jobLookup = supabase.from('qa_jobs').select('id,user_id,channel_id,run_id,project_name,status,report_blob_url,error_message,original_blob_url,dubbed_blob_url,original_b2_key,dubbed_b2_key,report_b2_key,updated_at').eq('channel_id', channelId);
     const { data: job, error: jobError } = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(runId)
       ? await jobLookup.eq('id', runId).maybeSingle()
       : await jobLookup.eq('run_id', runId).maybeSingle();
@@ -69,11 +72,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ run
         error: job.error_message || 'This job failed.',
         stage: 'Job failed',
         originalVideoUrl: job.original_b2_key
-          ? `/api/jobs/${encodeURIComponent(runId)}/b2/media?track=source`
-          : job.original_blob_url ? `/api/jobs/media?runId=${encodeURIComponent(runId)}&url=${encodeURIComponent(job.original_blob_url)}` : null,
+          ? `/api/jobs/${encodeURIComponent(runId)}/b2/media?track=source&channelId=${encodeURIComponent(channelId)}`
+          : job.original_blob_url ? `/api/jobs/media?runId=${encodeURIComponent(runId)}&url=${encodeURIComponent(job.original_blob_url)}&channelId=${encodeURIComponent(channelId)}` : null,
         dubbedVideoUrl: job.dubbed_b2_key
-          ? `/api/jobs/${encodeURIComponent(runId)}/b2/media?track=dub`
-          : job.dubbed_blob_url ? `/api/jobs/media?runId=${encodeURIComponent(runId)}&url=${encodeURIComponent(job.dubbed_blob_url)}` : null,
+          ? `/api/jobs/${encodeURIComponent(runId)}/b2/media?track=dub&channelId=${encodeURIComponent(channelId)}`
+          : job.dubbed_blob_url ? `/api/jobs/media?runId=${encodeURIComponent(runId)}&url=${encodeURIComponent(job.dubbed_blob_url)}&channelId=${encodeURIComponent(channelId)}` : null,
       }, { headers: { 'cache-control': 'no-store' } });
     }
     // The durable workflow may finish before its run metadata is readable again.
@@ -93,15 +96,15 @@ export async function GET(_request: Request, { params }: { params: Promise<{ run
             const returnedUrl = typeof result?.dubbedBlobUrl === 'string' ? result.dubbedBlobUrl : null;
             if (returnedUrl && /^https:\/\/.+\.blob\.vercel-storage\.com\//.test(returnedUrl)) {
               dubbedBlobUrl = returnedUrl;
-              await supabase.from('qa_jobs').update({ dubbed_blob_url: returnedUrl }).eq('id', job.id).eq('user_id', user.id);
+              await supabase.from('qa_jobs').update({ dubbed_blob_url: returnedUrl }).eq('id', job.id).eq('user_id', user.id).eq('channel_id', channelId);
             }
           }
         } catch { /* Keep the failure details available if workflow output has expired. */ }
       }
       if (!dubbedBlobUrl && process.env.BLOB_READ_WRITE_TOKEN) {
         try {
-          dubbedBlobUrl = await recoverSavedDubForJob({ userId: user.id, jobId: job.id, originalBlobUrl: job.original_blob_url, updatedAt: job.updated_at });
-          if (dubbedBlobUrl) await supabase.from('qa_jobs').update({ dubbed_blob_url: dubbedBlobUrl }).eq('id', job.id).eq('user_id', user.id);
+          dubbedBlobUrl = await recoverSavedDubForJob({ userId: user.id, channelId, jobId: job.id, originalBlobUrl: job.original_blob_url, updatedAt: job.updated_at });
+          if (dubbedBlobUrl) await supabase.from('qa_jobs').update({ dubbed_blob_url: dubbedBlobUrl }).eq('id', job.id).eq('user_id', user.id).eq('channel_id', channelId);
         } catch (error) {
           console.warn('[api/jobs] Could not recover the stored dub from Blob.', error);
         }
@@ -112,11 +115,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ run
         error: job.error_message || 'This job failed.',
         stage: 'Job failed',
         originalVideoUrl: job.original_b2_key
-          ? `/api/jobs/${encodeURIComponent(runId)}/b2/media?track=source`
-          : job.original_blob_url ? `/api/jobs/media?runId=${encodeURIComponent(runId)}&url=${encodeURIComponent(job.original_blob_url)}` : null,
+          ? `/api/jobs/${encodeURIComponent(runId)}/b2/media?track=source&channelId=${encodeURIComponent(channelId)}`
+          : job.original_blob_url ? `/api/jobs/media?runId=${encodeURIComponent(runId)}&url=${encodeURIComponent(job.original_blob_url)}&channelId=${encodeURIComponent(channelId)}` : null,
         dubbedVideoUrl: job.dubbed_b2_key
-          ? `/api/jobs/${encodeURIComponent(runId)}/b2/media?track=dub`
-          : dubbedBlobUrl ? `/api/jobs/media?runId=${encodeURIComponent(runId)}&url=${encodeURIComponent(dubbedBlobUrl)}` : null,
+          ? `/api/jobs/${encodeURIComponent(runId)}/b2/media?track=dub&channelId=${encodeURIComponent(channelId)}`
+          : dubbedBlobUrl ? `/api/jobs/media?runId=${encodeURIComponent(runId)}&url=${encodeURIComponent(dubbedBlobUrl)}&channelId=${encodeURIComponent(channelId)}` : null,
       }, { headers: { 'cache-control': 'no-store' } });
     }
     if (!job.run_id) {
@@ -126,12 +129,12 @@ export async function GET(_request: Request, { params }: { params: Promise<{ run
     if (!(await run.exists)) return Response.json({ error: 'This background job was not found.' }, { status: 404 });
     const status = await run.status;
     if (status !== 'completed') {
-      if (status === 'failed' && job.user_id === user.id) await supabase.from('qa_jobs').update({ status: 'failed', error_message: 'Background workflow failed. Check Vercel Workflows for its error.' }).eq('user_id', user.id).eq('run_id', runId);
+      if (status === 'failed' && job.user_id === user.id) await supabase.from('qa_jobs').update({ status: 'failed', error_message: 'Background workflow failed. Check Vercel Workflows for its error.' }).eq('user_id', user.id).eq('channel_id', channelId).eq('run_id', runId);
       return Response.json({ runId, status, stage: status === 'failed' ? 'Job failed' : 'Sarvam dubbing and AI QA are running on the server' }, { headers: { 'cache-control': 'no-store' } });
     }
     const result = await run.returnValue as Record<string, any>;
     if (result?.jobError) {
-      if (job.user_id === user.id) await supabase.from('qa_jobs').update({ status: 'failed', error_message: String(result.jobError) }).eq('user_id', user.id).eq('run_id', runId);
+      if (job.user_id === user.id) await supabase.from('qa_jobs').update({ status: 'failed', error_message: String(result.jobError) }).eq('user_id', user.id).eq('channel_id', channelId).eq('run_id', runId);
       return Response.json({ runId, status: 'failed', error: result.jobError, stage: 'Job failed' }, { headers: { 'cache-control': 'no-store' } });
     }
     const completedJob = { ...job, report_blob_url: job.report_blob_url || result?.reportBlobUrl };
@@ -141,14 +144,16 @@ export async function GET(_request: Request, { params }: { params: Promise<{ run
   }
 }
 
-export async function DELETE(_request: Request, { params }: { params: Promise<{ runId: string }> }) {
+export async function DELETE(request: Request, { params }: { params: Promise<{ runId: string }> }) {
   try {
+    const channelId = channelIdFromUrl(new URL(request.url));
+    if (!channelId) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
     const { runId } = await params;
     if (!/^[\w-]{8,160}$/.test(runId)) return Response.json({ error: 'Invalid project ID.' }, { status: 400 });
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return Response.json({ error: 'Sign in to delete this project.' }, { status: 401 });
-    const lookup = supabase.from('qa_jobs').select('id,status,original_blob_url,dubbed_blob_url,report_blob_url,original_b2_key,dubbed_b2_key,report_b2_key').eq('user_id', user.id);
+    const lookup = supabase.from('qa_jobs').select('id,status,original_blob_url,dubbed_blob_url,report_blob_url,original_b2_key,dubbed_b2_key,report_b2_key').eq('user_id', user.id).eq('channel_id', channelId);
     const { data: job, error: lookupError } = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(runId)
       ? await lookup.eq('id', runId).maybeSingle()
       : await lookup.eq('run_id', runId).maybeSingle();
@@ -166,7 +171,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
       await Promise.all(b2Keys.map(Key => getB2Client().send(new DeleteObjectCommand({ Bucket: config.bucket, Key }))));
     }
 
-    const { error: deleteError } = await supabase.from('qa_jobs').delete().eq('id', job.id).eq('user_id', user.id);
+    const { error: deleteError } = await supabase.from('qa_jobs').delete().eq('id', job.id).eq('user_id', user.id).eq('channel_id', channelId);
     if (deleteError) throw deleteError;
     return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {
@@ -178,6 +183,8 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ runId: string }> }) {
   try {
+    const channelId = channelIdFromUrl(new URL(request.url));
+    if (!channelId) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
     const { runId } = await params;
     if (!/^[\w-]{8,160}$/.test(runId)) return Response.json({ error: 'Invalid background job ID.' }, { status: 400 });
     const body = await request.json().catch(() => null) as { projectName?: unknown; folderId?: unknown } | null;
@@ -202,12 +209,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ru
     if (!user) return Response.json({ error: 'Sign in to update this project.' }, { status: 401 });
 
     if (updates.folder_id) {
-      const { data: folder, error: folderError } = await supabase.from('qa_folders').select('id').eq('id', updates.folder_id).eq('user_id', user.id).maybeSingle();
+      const { data: folder, error: folderError } = await supabase.from('qa_folders').select('id').eq('id', updates.folder_id).eq('user_id', user.id).eq('channel_id', channelId).maybeSingle();
       if (folderError) throw folderError;
       if (!folder) return Response.json({ error: 'That folder does not belong to your account.' }, { status: 404 });
     }
 
-    const update = supabase.from('qa_jobs').update(updates).eq('user_id', user.id);
+    const update = supabase.from('qa_jobs').update(updates).eq('user_id', user.id).eq('channel_id', channelId);
     const { data: job, error } = await (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(runId)
       ? update.eq('id', runId)
       : update.eq('run_id', runId)).select('project_name, folder_id').maybeSingle();

@@ -1,14 +1,17 @@
 import { createClient } from '../../../lib/supabase/server';
+import { channelIdFromUrl } from '../../../lib/products/channel-scope';
 
 export const runtime = 'nodejs';
-const folderFields = 'id, name, created_at, video_type, feedback_form_url, feedback_sheet_url, is_shared, source_url, target_languages, video_manager_request_id';
+const folderFields = 'id, name, channel_id, created_at, video_type, feedback_form_url, feedback_sheet_url, is_shared, source_url, target_languages, video_manager_request_id';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const channelId = channelIdFromUrl(new URL(request.url));
+    if (!channelId) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return Response.json({ error: 'Sign in to view your folders.' }, { status: 401 });
-    const { data, error } = await supabase.from('qa_folders').select(`${folderFields}, user_id`).order('created_at', { ascending: true });
+    const { data, error } = await supabase.from('qa_folders').select(`${folderFields}, user_id`).eq('channel_id', channelId).order('created_at', { ascending: true });
     if (error) throw error;
     const folders = (data || []).map(({ user_id, ...folder }) => ({
       ...folder,
@@ -24,6 +27,8 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const channelId = channelIdFromUrl(new URL(request.url));
+    if (!channelId) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return Response.json({ error: 'Sign in before creating a folder.' }, { status: 401 });
@@ -33,7 +38,7 @@ export async function POST(request: Request) {
     if (!name) return Response.json({ error: 'Enter a folder name.' }, { status: 400 });
     if (name.length > 80) return Response.json({ error: 'Folder names must be 80 characters or fewer.' }, { status: 400 });
     if (videoType !== 'short' && videoType !== 'long') return Response.json({ error: 'Choose Short-form or Long-form for this folder.' }, { status: 400 });
-    const { data, error } = await supabase.from('qa_folders').insert({ user_id: user.id, name, video_type: videoType }).select(folderFields).single();
+    const { data, error } = await supabase.from('qa_folders').insert({ user_id: user.id, channel_id: channelId, name, video_type: videoType }).select(folderFields).single();
     if (error?.code === '23505') return Response.json({ error: 'You already have a folder with that name.' }, { status: 409 });
     if (error || !data) throw error || new Error('Could not create this folder.');
     return Response.json({ folder: { ...data, is_owner: true } }, { status: 201, headers: { 'cache-control': 'no-store' } });
@@ -44,6 +49,8 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    const channelId = channelIdFromUrl(new URL(request.url));
+    if (!channelId) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return Response.json({ error: 'Sign in before updating a folder.' }, { status: 401 });
@@ -54,7 +61,7 @@ export async function PATCH(request: Request) {
     }
     if (body?.isShared !== undefined) {
       if (typeof body.isShared !== 'boolean') return Response.json({ error: 'Choose whether to share this folder with everyone.' }, { status: 400 });
-      const { data, error } = await supabase.from('qa_folders').update({ is_shared: body.isShared }).eq('id', folderId).eq('user_id', user.id)
+      const { data, error } = await supabase.from('qa_folders').update({ is_shared: body.isShared }).eq('id', folderId).eq('user_id', user.id).eq('channel_id', channelId)
         .select(folderFields).maybeSingle();
       if (error) throw error;
       if (!data) return Response.json({ error: 'This folder was not found in your account.' }, { status: 404 });
@@ -64,7 +71,7 @@ export async function PATCH(request: Request) {
       const name = body.name.trim();
       if (!name) return Response.json({ error: 'Enter a folder name.' }, { status: 400 });
       if (name.length > 80) return Response.json({ error: 'Folder names must be 80 characters or fewer.' }, { status: 400 });
-      const { data, error } = await supabase.from('qa_folders').update({ name }).eq('id', folderId).eq('user_id', user.id)
+      const { data, error } = await supabase.from('qa_folders').update({ name }).eq('id', folderId).eq('user_id', user.id).eq('channel_id', channelId)
         .select(folderFields).maybeSingle();
       if (error?.code === '23505') return Response.json({ error: 'You already have a folder with that name.' }, { status: 409 });
       if (error) throw error;
@@ -73,7 +80,7 @@ export async function PATCH(request: Request) {
     }
     if (body?.videoType !== undefined) {
       if (body.videoType !== 'short' && body.videoType !== 'long') return Response.json({ error: 'Choose Short-form or Long-form for this folder.' }, { status: 400 });
-      const { data, error } = await supabase.from('qa_folders').update({ video_type: body.videoType }).eq('id', folderId).eq('user_id', user.id)
+      const { data, error } = await supabase.from('qa_folders').update({ video_type: body.videoType }).eq('id', folderId).eq('user_id', user.id).eq('channel_id', channelId)
         .select(folderFields).maybeSingle();
       if (error) throw error;
       if (!data) return Response.json({ error: 'This folder was not found in your account.' }, { status: 404 });
@@ -104,7 +111,7 @@ export async function PATCH(request: Request) {
       return Response.json({ error: error instanceof Error ? error.message : 'Enter valid Google links.' }, { status: 400 });
     }
     const { data, error } = await supabase.from('qa_folders').update({ feedback_form_url: feedbackFormUrl, feedback_sheet_url: feedbackSheetUrl })
-      .eq('id', folderId).eq('user_id', user.id).select(folderFields).maybeSingle();
+      .eq('id', folderId).eq('user_id', user.id).eq('channel_id', channelId).select(folderFields).maybeSingle();
     if (error) throw error;
     if (!data) return Response.json({ error: 'This folder was not found in your account.' }, { status: 404 });
     return Response.json({ folder: { ...data, is_owner: true } }, { headers: { 'cache-control': 'no-store' } });
@@ -115,6 +122,8 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
+    const channelId = channelIdFromUrl(new URL(request.url));
+    if (!channelId) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return Response.json({ error: 'Sign in before deleting a folder.' }, { status: 401 });
@@ -125,16 +134,16 @@ export async function DELETE(request: Request) {
     }
 
     const { data: folder, error: folderLookupError } = await supabase.from('qa_folders')
-      .select('id').eq('id', folderId).eq('user_id', user.id).maybeSingle();
+      .select('id').eq('id', folderId).eq('user_id', user.id).eq('channel_id', channelId).maybeSingle();
     if (folderLookupError) throw folderLookupError;
     if (!folder) return Response.json({ error: 'This folder was not found in your account.' }, { status: 404 });
 
     const { error: moveError } = await supabase.from('qa_jobs').update({ folder_id: null })
-      .eq('user_id', user.id).eq('folder_id', folderId);
+      .eq('user_id', user.id).eq('channel_id', channelId).eq('folder_id', folderId);
     if (moveError) throw moveError;
 
     const { error: deleteError } = await supabase.from('qa_folders').delete()
-      .eq('id', folderId).eq('user_id', user.id);
+      .eq('id', folderId).eq('user_id', user.id).eq('channel_id', channelId);
     if (deleteError) throw deleteError;
     return Response.json({ deleted: true, videosMovedToProjects: true }, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {

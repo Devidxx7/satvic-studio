@@ -10,6 +10,8 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createClient } from '../../../../lib/supabase/server';
 import { parseDeepgramDiarization, parseSpeakerDiarization, type SpeakerDiarization } from '../../../../lib/qa/speaker-diarization';
+import { isChannelId } from '../../../../features/products/registry';
+import { channelJobPrefix, isChannelJobBlobUrl, legacyMainJobPrefix } from '../../../../lib/products/channel-scope';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
@@ -202,6 +204,8 @@ export async function POST(request: Request) {
 
     const body = await request.json() as Json;
     const blobUrl = typeof body.originalBlobUrl === 'string' ? body.originalBlobUrl : '';
+    const channelId = isChannelId(body.channelId) ? body.channelId : null;
+    if (!channelId) return NextResponse.json({ error: 'Choose a valid channel.' }, { status: 400 });
     const sourceLanguage = typeof body.sourceLanguage === 'string' ? body.sourceLanguage : '';
     let parsedUrl: URL;
     try {
@@ -212,12 +216,12 @@ export async function POST(request: Request) {
     if (parsedUrl.protocol !== 'https:' || !parsedUrl.hostname.endsWith('.blob.vercel-storage.com')) {
       return NextResponse.json({ error: 'Invalid source video URL.' }, { status: 400 });
     }
-    const expectedPrefix = `satvic-users/${user.id}/satvic-jobs/`;
     const requestedPath = decodeURIComponent(parsedUrl.pathname).replace(/^\/+/, '');
-    if (!requestedPath.startsWith(expectedPrefix)) return NextResponse.json({ error: 'That source video does not belong to your account.' }, { status: 403 });
+    const expectedPrefixes = [channelJobPrefix(user.id, channelId), legacyMainJobPrefix(user.id, channelId)].filter((prefix): prefix is string => Boolean(prefix));
+    if (!isChannelJobBlobUrl(blobUrl, user.id, channelId) || !expectedPrefixes.some(prefix => requestedPath.startsWith(prefix))) return NextResponse.json({ error: 'That source video does not belong to this channel.' }, { status: 403 });
 
     const blob = await get(blobUrl, { access: 'private' });
-    if (!blob || blob.statusCode !== 200 || !blob.stream || !blob.blob.pathname.startsWith(expectedPrefix)) {
+    if (!blob || blob.statusCode !== 200 || !blob.stream || !expectedPrefixes.some(prefix => blob.blob.pathname.startsWith(prefix))) {
       return NextResponse.json({ error: 'The uploaded source video is no longer available in your account.' }, { status: 404 });
     }
     const extension = path.extname(blob.blob.pathname).toLowerCase();

@@ -1,6 +1,8 @@
 import { del, list } from '@vercel/blob';
 import { createClient } from '../../../../lib/supabase/server';
 import { createAdminClient } from '../../../../lib/supabase/admin';
+import { isChannelId, type ChannelId } from '../../../../features/products/registry';
+import { channelIdFromUrl, channelJobPrefix, legacyMainJobPrefix } from '../../../../lib/products/channel-scope';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -11,9 +13,9 @@ const RESERVE = 50 * 1024 * 1024;
 const MIN_CLEANUP_AGE_MS = 10 * 60 * 1000;
 type BlobItem = { url: string; pathname: string; size: number; uploadedAt: Date };
 
-async function inspectStorage() {
+async function inspectStorage(userId: string, channelId: ChannelId) {
   const admin = createAdminClient();
-  const { data: jobs, error } = await admin.from('qa_jobs').select('original_blob_url,dubbed_blob_url,updated_at').in('status', ['queued', 'running']);
+  const { data: jobs, error } = await admin.from('qa_jobs').select('original_blob_url,dubbed_blob_url,updated_at').eq('user_id', userId).eq('channel_id', channelId).in('status', ['queued', 'running']);
   if (error) throw new Error(`Could not verify active jobs before cleanup: ${error.message}`);
   const activeUrls = new Set<string>();
   for (const job of jobs || []) {
@@ -88,6 +90,8 @@ export async function POST(request: Request) {
     if (!user) return Response.json({ error: 'Sign in before checking a job.' }, { status: 401 });
     if (!process.env.BLOB_READ_WRITE_TOKEN) return Response.json({ error: 'Connect a Vercel Blob store before starting a job.' }, { status: 503 });
     const body = await request.json();
+    const channelId = isChannelId(body.channelId) ? body.channelId : null;
+    if (!channelId || channelIdFromUrl(new URL(request.url)) !== channelId) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
     const mode = body.mode === 'existing' ? 'existing' : 'sarvam';
     const action = body.action === 'prepare' ? 'prepare' : 'inspect';
     const originalBytes = Number(body.originalBytes);
@@ -110,10 +114,12 @@ export async function POST(request: Request) {
     const requiredBytes = (mode === 'sarvam' ? originalBytes * 2 : originalBytes + dubbedBytes) + RESERVE;
     const configuredLimit = Number(process.env.BLOB_STORAGE_LIMIT_BYTES);
     const limitBytes = Number.isFinite(configuredLimit) && configuredLimit > 0 ? configuredLimit : DEFAULT_LIMIT;
-    const { blobs, activeUrls } = await inspectStorage();
+    const { blobs, activeUrls } = await inspectStorage(user.id, channelId);
     const totalBytes = blobs.reduce((sum, blob) => sum + blob.size, 0);
     const freeBytes = Math.max(0, limitBytes - totalBytes);
-    const isCleanupCandidate = (blob: BlobItem) => !activeUrls.has(blob.url)
+    const channelPrefixes = [channelJobPrefix(user.id, channelId), legacyMainJobPrefix(user.id, channelId)].filter((prefix): prefix is string => Boolean(prefix));
+    const isChannelBlob = (blob: BlobItem) => channelPrefixes.some(prefix => blob.pathname.startsWith(prefix));
+    const isCleanupCandidate = (blob: BlobItem) => isChannelBlob(blob) && !activeUrls.has(blob.url)
       && !/qa-report.*\.json$/i.test(blob.pathname)
       && Date.now() - blob.uploadedAt.getTime() >= MIN_CLEANUP_AGE_MS;
     const reclaimable = blobs.filter(isCleanupCandidate).reduce((sum, blob) => sum + blob.size, 0);
@@ -147,8 +153,8 @@ export async function POST(request: Request) {
       ok: true, action, mode, geminiModel, cleanupNeeded: action === 'inspect' && freeBytes < requiredBytes,
       storage: { usedBytes: Math.max(0, totalBytes - cleanedBytes), limitBytes, availableBytes: remainingBytes, requiredBytes, cleanedBytes },
       reclaimableBytes: action === 'inspect' ? reclaimable : undefined,
-      cleanup: cleanedBytes ? `Deleted ${cleanup.length} inactive media file(s) (${formatBytes(cleanedBytes)}). QA report JSON and active jobs were kept.` : null,
-      limitations: 'Storage is an estimate of objects in this project only. It cannot read Vercel monthly-average storage/transfer. Gemini check confirms the model responds now but does not verify QA accuracy or reserve future quota. Generated dubbing adds a Gemini audio speaker-count estimate before Sarvam starts; review or correct the result, and note that this request uses Gemini quota. A clean result from Flash Lite is lower-confidence; inspect transcript and audio evidence if needed. Set GEMINI_TRANSCRIPT_REVIEW_MODEL to a stronger Flash model available to your key for the text comparison. After dubbing, QA runs two billable Saaras transcript jobs; Gemini performs transcript translation/comparison and reviews both audio tracks. FFmpeg also scans the dubbed video locally for long freezes and black screens without Gemini tokens. Sarvam wallet credits must be checked in Sarvam Billing.',
+      cleanup: cleanedBytes ? `Deleted ${cleanup.length} inactive media file(s) from this channel (${formatBytes(cleanedBytes)}). QA reports, active jobs, and other channels' files were kept.` : null,
+      limitations: 'Storage usage is estimated across the connected Blob store, which is shared by all channels. Automatic preflight cleanup is limited to inactive media in the selected channel; it cannot reclaim other channels’ files. The estimate cannot read Vercel monthly-average storage or transfer. Gemini check confirms the model responds now but does not verify QA accuracy or reserve future quota. Generated dubbing adds a Gemini audio speaker-count estimate before Sarvam starts; review or correct the result, and note that this request uses Gemini quota. A clean result from Flash Lite is lower-confidence; inspect transcript and audio evidence if needed. Set GEMINI_TRANSCRIPT_REVIEW_MODEL to a stronger Flash model available to your key for the text comparison. After dubbing, QA runs two billable Saaras transcript jobs; Gemini performs transcript translation/comparison and reviews both audio tracks. FFmpeg also scans the dubbed video locally for long freezes and black screens without Gemini tokens. Sarvam wallet credits must be checked in Sarvam Billing.',
     }, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Preflight check failed.';

@@ -1,11 +1,14 @@
 import { get } from '@vercel/blob';
 import { createClient } from '../../../../lib/supabase/server';
+import { channelIdFromUrl } from '../../../../lib/products/channel-scope';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
+  const channelId = channelIdFromUrl(new URL(request.url));
+  if (!channelId) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
   const url = params.get('url') || '';
   const runId = params.get('runId') || '';
   if (!/^https:\/\/.+\.blob\.vercel-storage\.com\//.test(url)) return Response.json({ error: 'Invalid media URL.' }, { status: 400 });
@@ -13,7 +16,7 @@ export async function GET(request: Request) {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return Response.json({ error: 'Sign in to view this media.' }, { status: 401 });
-    const jobLookup = supabase.from('qa_jobs').select('original_blob_url,dubbed_blob_url');
+    const jobLookup = supabase.from('qa_jobs').select('original_blob_url,dubbed_blob_url').eq('channel_id', channelId);
     const { data: job } = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(runId)
       ? await jobLookup.eq('id', runId).maybeSingle()
       : await jobLookup.eq('run_id', runId).maybeSingle();

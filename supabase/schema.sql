@@ -80,6 +80,7 @@ grant select, insert, update, delete on public.video_manager_requests to service
 create table if not exists public.qa_jobs (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
+  channel_id text not null default 'satvic-movement' check (channel_id in ('satvic-movement', 'satvic-yoga', 'satvic-youth', 'satvic-food')),
   run_id text unique,
   project_name text not null,
   original_name text not null,
@@ -99,6 +100,8 @@ create table if not exists public.qa_jobs (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+alter table public.qa_jobs add column if not exists channel_id text not null default 'satvic-movement'
+  check (channel_id in ('satvic-movement', 'satvic-yoga', 'satvic-youth', 'satvic-food'));
 
 alter table public.qa_jobs enable row level security;
 drop policy if exists "Users can read their own QA jobs" on public.qa_jobs;
@@ -112,6 +115,7 @@ create policy "Users can create their own QA jobs" on public.qa_jobs for insert 
 create policy "Users can update their own QA jobs" on public.qa_jobs for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 create policy "Users can delete their own QA jobs" on public.qa_jobs for delete to authenticated using ((select auth.uid()) = user_id);
 create index if not exists qa_jobs_user_created_idx on public.qa_jobs (user_id, created_at desc);
+create index if not exists qa_jobs_user_channel_created_idx on public.qa_jobs (user_id, channel_id, created_at desc);
 grant select, insert, update, delete on public.qa_jobs to authenticated;
 
 -- Optional Backblaze B2 archive for the complete report and both video tracks.
@@ -124,6 +128,7 @@ alter table public.qa_jobs add column if not exists report_b2_key text;
 create table if not exists public.qa_folders (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
+  channel_id text not null default 'satvic-movement' check (channel_id in ('satvic-movement', 'satvic-yoga', 'satvic-youth', 'satvic-food')),
   name text not null check (char_length(name) between 1 and 80),
   video_type text check (video_type in ('short', 'long')),
   is_shared boolean not null default false,
@@ -133,6 +138,8 @@ create table if not exists public.qa_folders (
   created_at timestamptz not null default now(),
   unique (id, user_id)
 );
+alter table public.qa_folders add column if not exists channel_id text not null default 'satvic-movement'
+  check (channel_id in ('satvic-movement', 'satvic-yoga', 'satvic-youth', 'satvic-food'));
 alter table public.qa_folders add column if not exists video_type text check (video_type in ('short', 'long'));
 alter table public.qa_folders add column if not exists is_shared boolean not null default false;
 alter table public.qa_folders add column if not exists source_url text check (source_url is null or source_url ~ '^https://');
@@ -147,7 +154,9 @@ create index if not exists qa_jobs_user_type_updated_idx on public.qa_jobs (user
 alter table public.qa_folders add column if not exists feedback_form_url text;
 alter table public.qa_folders add column if not exists feedback_sheet_url text;
 
-create unique index if not exists qa_folders_user_name_idx on public.qa_folders (user_id, lower(name));
+drop index if exists public.qa_folders_user_name_idx;
+create unique index if not exists qa_folders_user_channel_name_idx on public.qa_folders (user_id, channel_id, lower(name));
+create unique index if not exists qa_folders_id_user_channel_idx on public.qa_folders (id, user_id, channel_id);
 alter table public.qa_folders enable row level security;
 drop policy if exists "Users can read their own folders" on public.qa_folders;
 drop policy if exists "Users can read their own or shared folders" on public.qa_folders;
@@ -167,6 +176,12 @@ do $$ begin
       foreign key (folder_id, user_id) references public.qa_folders (id, user_id);
   end if;
 end $$;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'qa_jobs_folder_user_channel_fkey') then
+    alter table public.qa_jobs add constraint qa_jobs_folder_user_channel_fkey
+      foreign key (folder_id, user_id, channel_id) references public.qa_folders (id, user_id, channel_id);
+  end if;
+end $$;
 drop policy if exists "Users can read their own QA jobs" on public.qa_jobs;
 drop policy if exists "Users can read own and shared QA jobs" on public.qa_jobs;
 create policy "Users can read own and shared QA jobs" on public.qa_jobs for select to authenticated
@@ -176,6 +191,7 @@ create policy "Users can read own and shared QA jobs" on public.qa_jobs for sele
       select 1 from public.qa_folders
       where qa_folders.id = qa_jobs.folder_id
         and qa_folders.is_shared
+        and qa_folders.channel_id = qa_jobs.channel_id
     )
   );
 create index if not exists qa_jobs_folder_user_created_idx on public.qa_jobs (user_id, folder_id, created_at desc);
@@ -232,7 +248,7 @@ begin
   folder_name := base_name;
   while exists (
     select 1 from public.qa_folders
-    where user_id = p_manager_id and lower(name) = lower(folder_name)
+    where user_id = p_manager_id and channel_id = request_row.channel_id and lower(name) = lower(folder_name)
   ) loop
     suffix_number := suffix_number + 1;
     suffix := format(' (%s)', suffix_number);
@@ -241,6 +257,7 @@ begin
 
   insert into public.qa_folders (
     user_id,
+    channel_id,
     name,
     video_type,
     source_url,
@@ -248,6 +265,7 @@ begin
     video_manager_request_id
   ) values (
     p_manager_id,
+    request_row.channel_id,
     folder_name,
     request_row.video_type,
     request_row.source_url,

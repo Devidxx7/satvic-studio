@@ -1,6 +1,7 @@
 import { issueSignedToken } from '@vercel/blob';
 import { handleUploadPresigned, type HandleUploadPresignedBody } from '@vercel/blob/client';
 import { createClient } from '../../../../lib/supabase/server';
+import { SATVIC_CHANNELS } from '../../../../features/products/registry';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -19,7 +20,9 @@ export async function POST(request: Request) {
       request,
       webhookPublicKey: process.env.BLOB_WEBHOOK_PUBLIC_KEY,
       getSignedToken: async (pathname) => {
-        if (!pathname.startsWith(`satvic-users/${user.id}/satvic-jobs/`)) throw new Error('Uploads must be stored in your account workspace.');
+        const validPrefix = pathname.startsWith(`satvic-users/${user.id}/satvic-jobs/`)
+          || SATVIC_CHANNELS.some(channel => pathname.startsWith(`satvic-users/${user.id}/${channel.id}/satvic-jobs/`));
+        if (!validPrefix) throw new Error('Uploads must be stored in your account channel workspace.');
         const validUntil = Date.now() + 15 * 60 * 1000;
         const token = await issueSignedToken({
           pathname,

@@ -61,6 +61,7 @@ export default function ProductDashboardShell({
   const searchParams = useSearchParams();
   const product = getProduct(productId)!;
   const isVideoManager = productId === 'video-manager';
+  const notificationsPath = isVideoManager ? '/api/notifications' : `/api/notifications?channelId=${encodeURIComponent(productId)}`;
   const [navOpen, setNavOpen] = useState(false);
   const [productRailCollapsed, setProductRailCollapsed] = useState(false);
   const [featureRailCollapsed, setFeatureRailCollapsed] = useState(false);
@@ -245,7 +246,7 @@ export default function ProductDashboardShell({
   const loadNotifications = useCallback(async () => {
     setNotificationsLoading(true);
     try {
-      const response = await fetch('/api/notifications', { cache: 'no-store' });
+      const response = await fetch(notificationsPath, { cache: 'no-store' });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || 'Could not load notifications.');
       setNotifications(Array.isArray(body.notifications) ? body.notifications : []);
@@ -255,7 +256,9 @@ export default function ProductDashboardShell({
     } finally {
       setNotificationsLoading(false);
     }
-  }, []);
+  }, [notificationsPath]);
+
+  useEffect(() => { setNotifications([]); }, [productId]);
 
   useEffect(() => {
     void loadNotifications();

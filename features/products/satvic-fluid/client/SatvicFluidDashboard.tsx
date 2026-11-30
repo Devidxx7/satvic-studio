@@ -16,12 +16,13 @@ import {
   Trash2, Upload, X, Youtube, Zap,
 } from 'lucide-react';
 import { qaJobProjectStatus, qaProjectStatus } from '@/lib/qa/review-status';
+import { withChannelId } from '@/lib/products/channel-scope';
 
 type Issue = { title: string; detail: string; time?: string; source?: string; severity: 'critical' | 'review' | 'info'; category?: string; sourceStart?: number; sourceEnd?: number; dubStart?: number; dubEnd?: number; evidenceStatus?: 'cross-checked' | 'audio-only' | 'transcript-only' | 'visual-only'; sourceQuote?: string; dubQuote?: string; backTranslationQuote?: string };
 type WorkflowProgressStage = 'uploaded' | 'sending_to_sarvam' | 'dubbing' | 'dubbing_complete' | 'saaras_transcription' | 'transcripts_complete' | 'gemini_voice_review' | 'transcript_comparison' | 'completed';
 type Project = { title: string; source: string; target: string; status: 'Needs review' | 'In progress' | 'Ready' | 'Failed' | 'Example'; issues: number; date: string; createdAt?: string; updatedAt?: string; videoType?: VideoFormType | null; color: string; initials: string; jobId?: string; folderId?: string; completedSeconds?: number; sourceDurationSeconds?: number; workflowMode?: 'sarvam' | 'review'; workflowStage?: WorkflowProgressStage | null; voiceReviewCompleted?: boolean; transcriptReviewCompleted?: boolean; emailNotificationsEnabled?: boolean; notificationEmail?: string; errorMessage?: string; originalVideoUrl?: string | null; dubbedVideoUrl?: string | null; dubbedAvailable?: boolean; isExample?: boolean; readOnly?: boolean };
 type VideoFormType = 'short' | 'long';
-type ProjectFolder = { id: string; name: string; created_at: string; video_type: VideoFormType | null; feedback_form_url?: string | null; feedback_sheet_url?: string | null; is_shared: boolean; is_owner: boolean; source_url?: string | null; target_languages?: string[] | null; video_manager_request_id?: string | null };
+type ProjectFolder = { id: string; name: string; channel_id: ChannelId; created_at: string; video_type: VideoFormType | null; feedback_form_url?: string | null; feedback_sheet_url?: string | null; is_shared: boolean; is_owner: boolean; source_url?: string | null; target_languages?: string[] | null; video_manager_request_id?: string | null };
 type FolderProgress = { total: number; dubbed: number; qaReports: number; inProgress: number; needsReview: number; failed: number };
 type TranscriptSegment = { start: number; end: number; text: string; words?: { start: number; end: number; text: string }[] };
 type AnalysisReport = { project: string; sourceLanguage: string; targetLanguage: string; createdAt: string; originalTranscript: string; dubbedTranscript: string; dubSubtitleTranscript?: string; dubSubtitleSegments?: TranscriptSegment[]; backTranslation: string; findings: Issue[]; disclaimer: string; originalSegments: TranscriptSegment[]; dubbedSegments: TranscriptSegment[]; timestampsAvailable: boolean; transcriptionEngine: string; semanticReviewEngine: string | null; transcriptCrossCheckAvailable: boolean; transcriptCrossCheckError?: string | null; audioReviewCompleted?: boolean; audioReviewEngine?: string; audioReviewFindingCount?: number; audioReviewChunkCount?: number; videoReviewCompleted?: boolean; videoReviewEngine?: string; videoReviewFindingCount?: number; transcriptReviewChunkCount?: number; reviewCoverageWarnings?: string[]; reviewComplete?: boolean; generatedBySarvam?: boolean; originalVideoUrl?: string | null; dubbedVideoUrl?: string | null; originalB2Key?: string | null; dubbedB2Key?: string | null; reportB2Key?: string | null };
@@ -268,7 +269,8 @@ function readRemoteMediaDuration(url: string): Promise<number> {
 
 export default function SatvicFluidDashboard({ productId, initialAccountEmail = '', initialAccountAvatar = 'sage', initialAccountUserId }: { productId: ChannelId; initialAccountEmail?: string; initialAccountAvatar?: string; initialAccountUserId: string }) {
   const router = useRouter();
-  const [projects, setProjects] = useState(initialProjects);
+  const channelApi = (path: string) => withChannelId(path, productId);
+  const [projects, setProjects] = useState<Project[]>(productId === 'satvic-movement' ? [exampleProject] : initialProjects);
   const [jobHistoryState, setJobHistoryState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [incomingRequests, setIncomingRequests] = useState<IncomingVideoRequest[]>([]);
   const projectsRef = useRef(projects);
@@ -448,7 +450,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     setWorkflowProjectError('');
     try {
       if (!workflowVideoType) throw new Error('Choose Short-form or Long-form before creating a project.');
-      const response = await fetch('/api/folders', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, videoType: workflowVideoType }) });
+      const response = await fetch(channelApi('/api/folders'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, videoType: workflowVideoType }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Could not create this project.');
       const folder = body.folder as ProjectFolder;
@@ -474,6 +476,19 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
   }, [projects]);
 
   useEffect(() => {
+    jobHistoryLoaded.current = false;
+    jobsRefreshInFlight.current = false;
+    setProjects(productId === 'satvic-movement' ? [exampleProject] : []);
+    setFolders([]);
+    setFoldersLoading(true);
+    setActiveFolderId(null);
+    setIncomingRequests([]);
+    setDetails(null);
+    setReport(null);
+    setJobHistoryState('loading');
+  }, [productId]);
+
+  useEffect(() => {
     let active = true;
     const refreshJobs = async (force = false) => {
       if (!active || document.visibilityState === 'hidden') return;
@@ -481,14 +496,14 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
       if (jobsRefreshInFlight.current) return;
       jobsRefreshInFlight.current = true;
       try {
-        const response = await fetch('/api/jobs', { cache: 'no-store' });
+        const response = await fetch(withChannelId('/api/jobs', productId), { cache: 'no-store' });
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || 'Could not load account history.');
         if (!active) return;
         setAccountEmail(body.userEmail || '');
         const jobs = (body.jobs || []) as Array<{ id: string; run_id: string | null; project_name: string; source_language: string; target_language: string; video_type?: VideoFormType | null; folder_id?: string | null; original_video_url?: string | null; dubbed_available?: boolean; created_at: string; updated_at?: string; status: string; workflow_mode?: 'sarvam' | 'review' | null; workflow_stage?: WorkflowProgressStage | null; voice_review_completed?: boolean; transcript_review_completed?: boolean; issue_count?: number; error_message?: string | null; read_only?: boolean }>;
         const updates = await Promise.all(jobs.filter(job => ['running', 'queued'].includes(job.status)).map(async job => {
-          const response = await fetch(`/api/jobs/${encodeURIComponent(job.run_id || job.id)}`, { cache: 'no-store' });
+          const response = await fetch(withChannelId(`/api/jobs/${encodeURIComponent(job.run_id || job.id)}`, productId), { cache: 'no-store' });
           const body = await response.json().catch(() => ({}));
           if (!response.ok) return job;
           if (body.status === 'completed' && body.report) {
@@ -503,7 +518,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         if (!active) return;
         const latest = new Map(updates.map(job => [job.run_id || job.id, job]));
         const merged = jobs.map(job => latest.get(job.run_id || job.id) || job);
-        setProjects([exampleProject, ...merged.map((job) => {
+        setProjects([...(productId === 'satvic-movement' ? [exampleProject] : []), ...merged.map((job) => {
           const completionMs = job.updated_at ? Date.parse(job.updated_at) - Date.parse(job.created_at) : NaN;
           const cleanCompletedJob = job.status === 'completed' && !job.issue_count && !job.error_message;
           const status: Project['status'] = qaJobProjectStatus({ status: job.status, issueCount: job.issue_count, errorMessage: job.error_message });
@@ -521,11 +536,11 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     const onVisibilityChange = () => { if (document.visibilityState === 'visible') void refreshJobs(true); };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisibilityChange); };
-  }, []);
+  }, [productId]);
 
   useEffect(() => {
     let active = true;
-    fetch('/api/folders', { cache: 'no-store' })
+    fetch(withChannelId('/api/folders', productId), { cache: 'no-store' })
       .then(async response => ({ response, body: await response.json().catch(() => ({})) }))
       .then(({ response, body }) => {
         if (!active) return;
@@ -536,7 +551,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
       .catch(error => { if (active) setNotice(error instanceof Error ? error.message : 'Could not load folders.'); })
       .finally(() => { if (active) setFoldersLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [productId]);
 
   useEffect(() => {
     const runId = new URLSearchParams(window.location.search).get('qaRunId');
@@ -547,7 +562,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     setWorkflowDashboardOpen(true);
     setDetails(project);
     router.replace(`/dashboard/${productId}`, { scroll: false });
-  }, [projects, router]);
+  }, [projects, productId, router]);
 
   useEffect(() => {
     if (!details?.jobId || details.isExample) {
@@ -556,7 +571,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     }
     let active = true;
     setReport(null);
-    fetch(`/api/jobs/${encodeURIComponent(details.jobId)}`, { cache: 'no-store' })
+    fetch(withChannelId(`/api/jobs/${encodeURIComponent(details.jobId)}`, productId), { cache: 'no-store' })
       .then(async response => ({ response, body: await response.json().catch(() => ({})) }))
       .then(({ response, body }) => {
         if (!active) return;
@@ -576,7 +591,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
       })
       .catch(() => { if (active) setNotice('Could not load this job report. Check your connection and try again.'); });
     return () => { active = false; };
-  }, [details?.jobId]);
+  }, [details?.jobId, productId]);
 
   useEffect(() => {
     if (!details?.jobId || details.status !== 'In progress' || details.isExample) return;
@@ -584,7 +599,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     let active = true;
     const refreshCurrentJob = async () => {
       try {
-        const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { cache: 'no-store' });
+        const response = await fetch(withChannelId(`/api/jobs/${encodeURIComponent(jobId)}`, productId), { cache: 'no-store' });
         const body = await response.json().catch(() => ({}));
         if (!active || !response.ok) return;
         if (body.status === 'completed' && body.report) {
@@ -608,7 +623,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     void refreshCurrentJob();
     const timer = window.setInterval(refreshCurrentJob, 10_000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [details?.jobId, details?.status, details?.isExample]);
+  }, [details?.jobId, details?.status, details?.isExample, productId]);
 
   const visibleProjects = useMemo(() => projects.filter((p) => {
     const matchQuery = `${p.title} ${p.target} ${p.source}`.toLowerCase().includes(query.toLowerCase());
@@ -808,14 +823,14 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     }
     let active = true;
     setLatestReport(null);
-    fetch(`/api/jobs/${encodeURIComponent(latestFindingProject.jobId)}`, { cache: 'no-store' })
+    fetch(withChannelId(`/api/jobs/${encodeURIComponent(latestFindingProject.jobId)}`, productId), { cache: 'no-store' })
       .then(async response => ({ response, body: await response.json().catch(() => ({})) }))
       .then(({ response, body }) => {
         if (active && response.ok && body.report) setLatestReport(body.report as AnalysisReport);
       })
       .catch(() => { /* Keep the flag count visible if the report is temporarily unavailable. */ });
     return () => { active = false; };
-  }, [latestFindingProject?.jobId]);
+  }, [latestFindingProject?.jobId, productId]);
 
   useEffect(() => {
     if (!activeFolderId) return;
@@ -828,7 +843,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
       const jobId = project.jobId!;
       const projectName = `${project.source} to ${project.target}`;
       autoRenamedProjectIds.current.add(jobId);
-      void fetch(`/api/jobs/${encodeURIComponent(jobId)}`, {
+      void fetch(withChannelId(`/api/jobs/${encodeURIComponent(jobId)}`, productId), {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ projectName }),
@@ -843,7 +858,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         autoRenamedProjectIds.current.delete(jobId);
       });
     }
-  }, [activeFolderId, projects]);
+  }, [activeFolderId, productId, projects]);
 
   const audioReviewEvidence = report?.audioReviewEngine && report.audioReviewChunkCount
     ? `Gemini (${report.audioReviewEngine}) reviewed ${report.audioReviewChunkCount} audio segment${report.audioReviewChunkCount === 1 ? '' : 's'}.`
@@ -869,7 +884,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     if (!project.jobId || retryingQaJobId) return;
     setRetryingQaJobId(project.jobId);
     try {
-      const response = await fetch(`/api/jobs/${encodeURIComponent(project.jobId)}/retry`, { method: 'POST' });
+      const response = await fetch(withChannelId(`/api/jobs/${encodeURIComponent(project.jobId)}/retry`, productId), { method: 'POST' });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Could not retry QA.');
       const nextRunId = String(body.runId || project.jobId);
@@ -890,7 +905,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     try {
       let mediaUrl = project.dubbedVideoUrl || '';
       if (!mediaUrl) {
-        const response = await fetch(`/api/jobs/${encodeURIComponent(project.jobId)}`, { cache: 'no-store' });
+        const response = await fetch(withChannelId(`/api/jobs/${encodeURIComponent(project.jobId)}`, productId), { cache: 'no-store' });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(body.error || 'Could not load the dubbed video.');
         mediaUrl = body.dubbedVideoUrl || body.report?.dubbedVideoUrl || '';
@@ -962,7 +977,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     if (costRefreshBusy) return;
     setCostRefreshBusy(true);
     try {
-      const response = await fetch('/api/jobs', { cache: 'no-store' });
+      const response = await fetch(withChannelId('/api/jobs', productId), { cache: 'no-store' });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Could not refresh project details.');
       const jobs = (body.jobs || []) as Array<{ id: string; run_id: string | null; original_video_url?: string | null }>;
@@ -1105,10 +1120,10 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
       speakerDetectionAbortRef.current?.abort();
       setCancelingSpeakerCheck(true);
       try {
-        const response = await fetch('/api/jobs/speakers/cancel', {
+        const response = await fetch(withChannelId('/api/jobs/speakers/cancel', productId), {
           method: 'DELETE',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ originalBlobUrl: preparedOriginalBlobUrl }),
+          body: JSON.stringify({ originalBlobUrl: preparedOriginalBlobUrl, channelId: productId }),
         });
         const body = await readApiJson(response);
         if (!response.ok) throw new Error(body.error || 'Could not remove the temporary source upload.');
@@ -1160,7 +1175,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         const longest = Math.max(originalDuration, dubDuration);
         if (!longest) throw new Error('Could not read the media duration, so the QA size limit cannot be checked. Try MP4, MOV, MP3 or WAV with a readable duration. No upload or provider job was started.');
         if (longest > 0) setEstimatedRange({ min: Math.max(60, Math.round(longest * 0.45 + 45)), max: Math.max(180, Math.round(longest * 1.7 + 120)) });
-        const response = await fetch('/api/jobs/preflight', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'inspect', mode: generationMode, originalBytes: originalFile.size, dubbedBytes: dubbedFile?.size || 0, durationSeconds: longest }) });
+        const response = await fetch(withChannelId('/api/jobs/preflight', productId), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'inspect', mode: generationMode, channelId: productId, originalBytes: originalFile.size, dubbedBytes: dubbedFile?.size || 0, durationSeconds: longest }) });
         const body = await readApiJson(response);
         if (!response.ok) throw new Error(body.error || 'Preflight could not confirm that this job is ready.');
         setPreflight({ fingerprint, geminiModel: body.geminiModel, cleanupNeeded: body.cleanupNeeded, storage: body.storage, limitations: body.limitations, durationSeconds: longest });
@@ -1196,7 +1211,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         let sourceBlobUrl = preparedOriginalBlobUrl;
         if (!sourceBlobUrl || preflight.cleanupNeeded) {
           setAnalysisProgress({ stage: 'Preparing storage and checking capacity', percent: 2, status: 'processing', startedAt });
-          const prepareResponse = await fetch('/api/jobs/preflight', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'prepare', mode: generationMode, originalBytes: originalFile.size, dubbedBytes: 0 }) });
+          const prepareResponse = await fetch(withChannelId('/api/jobs/preflight', productId), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'prepare', mode: generationMode, channelId: productId, originalBytes: originalFile.size, dubbedBytes: 0 }) });
           const prepareBody = await readApiJson(prepareResponse);
           if (!prepareResponse.ok) throw new Error(prepareBody.error || 'Storage preparation failed. No AI job was started.');
           if (prepareBody.cleanup) setNotice(prepareBody.cleanup);
@@ -1204,7 +1219,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         }
         if (!sourceBlobUrl) {
           setAnalysisProgress({ stage: 'Uploading source for speaker detection', percent: 4, status: 'processing', startedAt });
-          const stored = await uploadPresigned(`satvic-users/${initialAccountUserId}/satvic-jobs/${crypto.randomUUID()}-${originalFile.name.replace(/[^\w.-]+/g, '-')}`, originalFile, {
+          const stored = await uploadPresigned(`satvic-users/${initialAccountUserId}/${productId}/satvic-jobs/${crypto.randomUUID()}-${originalFile.name.replace(/[^\w.-]+/g, '-')}`, originalFile, {
             access: 'private', handleUploadUrl: '/api/blob/upload', multipart: true,
             onUploadProgress: ({ percentage }) => setAnalysisProgress({ stage: `Uploading source video · ${Math.round(percentage)}%`, percent: Math.max(4, Math.round(percentage * 0.35)), status: 'processing', startedAt }),
           });
@@ -1218,10 +1233,10 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
           speakerDetectionAbortRef.current = controller;
           speakerCancellationRequestedRef.current = false;
           try {
-            const detectionResponse = await fetch('/api/jobs/speakers', {
+            const detectionResponse = await fetch(withChannelId('/api/jobs/speakers', productId), {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ originalBlobUrl: sourceBlobUrl, sourceLanguage: source }),
+              body: JSON.stringify({ originalBlobUrl: sourceBlobUrl, sourceLanguage: source, channelId: productId }),
               signal: controller.signal,
             });
             const detectionBody = await readApiJson(detectionResponse);
@@ -1247,7 +1262,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         }
         setPreflight(null);
         setAnalysisProgress({ stage: 'Handing job to the server workflow', percent: 38, status: 'processing', startedAt });
-        const startResponse = await fetch('/api/jobs/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ originalBlobUrl: sourceBlobUrl, originalName: originalFile.name, sourceLanguage: source, targetLanguage: target, projectName: cleanProjectName, folderId: projectFolderId || null, videoType: workflowVideoType || selectedVideoType, numSpeakers: parsedSpeakerCount }) });
+        const startResponse = await fetch(withChannelId('/api/jobs/start', productId), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ originalBlobUrl: sourceBlobUrl, originalName: originalFile.name, sourceLanguage: source, targetLanguage: target, projectName: cleanProjectName, folderId: projectFolderId || null, videoType: workflowVideoType || selectedVideoType, numSpeakers: parsedSpeakerCount, channelId: productId }) });
         const startBody = await readApiJson(startResponse);
         if (!startResponse.ok) throw new Error(startBody.error || 'Could not start the server-side dubbing job.');
         const title = cleanProjectName;
@@ -1266,7 +1281,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         return;
       }
       setAnalysisProgress({ stage: 'Preparing storage and checking capacity again', percent: 2, status: 'processing', startedAt });
-      const prepareResponse = await fetch('/api/jobs/preflight', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'prepare', mode: generationMode, originalBytes: originalFile.size, dubbedBytes: dubbedFile?.size || 0 }) });
+      const prepareResponse = await fetch(withChannelId('/api/jobs/preflight', productId), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'prepare', mode: generationMode, channelId: productId, originalBytes: originalFile.size, dubbedBytes: dubbedFile?.size || 0 }) });
       const prepareBody = await readApiJson(prepareResponse);
       if (!prepareResponse.ok) throw new Error(prepareBody.error || 'Storage preparation failed. No AI job was started.');
       if (prepareBody.cleanup) setNotice(prepareBody.cleanup);
@@ -1274,20 +1289,20 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
       if (!finalDub) throw new Error('No dubbed media is available for QA.');
       setAnalysisProgress({ stage: 'Uploading both private video tracks', percent: 8, status: 'processing', startedAt });
       const [originalStored, dubbedStored] = await Promise.all([
-        uploadPresigned(`satvic-users/${initialAccountUserId}/satvic-jobs/${crypto.randomUUID()}-${originalFile.name.replace(/[^\w.-]+/g, '-')}`, originalFile, { access: 'private', handleUploadUrl: '/api/blob/upload', multipart: true, onUploadProgress: ({ percentage }) => setAnalysisProgress({ stage: `Uploading original track · ${Math.round(percentage)}%`, percent: Math.max(8, Math.round(percentage * 0.22)), status: 'processing', startedAt }) }),
-        uploadPresigned(`satvic-users/${initialAccountUserId}/satvic-jobs/${crypto.randomUUID()}-${finalDub.name.replace(/[^\w.-]+/g, '-')}`, finalDub, { access: 'private', handleUploadUrl: '/api/blob/upload', multipart: true, onUploadProgress: ({ percentage }) => setAnalysisProgress({ stage: `Uploading dub track · ${Math.round(percentage)}%`, percent: Math.max(8, Math.round(percentage * 0.22)), status: 'processing', startedAt }) }),
+        uploadPresigned(`satvic-users/${initialAccountUserId}/${productId}/satvic-jobs/${crypto.randomUUID()}-${originalFile.name.replace(/[^\w.-]+/g, '-')}`, originalFile, { access: 'private', handleUploadUrl: '/api/blob/upload', multipart: true, onUploadProgress: ({ percentage }) => setAnalysisProgress({ stage: `Uploading original track · ${Math.round(percentage)}%`, percent: Math.max(8, Math.round(percentage * 0.22)), status: 'processing', startedAt }) }),
+        uploadPresigned(`satvic-users/${initialAccountUserId}/${productId}/satvic-jobs/${crypto.randomUUID()}-${finalDub.name.replace(/[^\w.-]+/g, '-')}`, finalDub, { access: 'private', handleUploadUrl: '/api/blob/upload', multipart: true, onUploadProgress: ({ percentage }) => setAnalysisProgress({ stage: `Uploading dub track · ${Math.round(percentage)}%`, percent: Math.max(8, Math.round(percentage * 0.22)), status: 'processing', startedAt }) }),
       ]);
       const title = cleanProjectName;
-      const jobResponse = await fetch('/api/jobs/manual', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ originalBlobUrl: originalStored.url, dubbedBlobUrl: dubbedStored.url, originalName: originalFile.name, sourceLanguage: source, targetLanguage: target, projectName: title, folderId: projectFolderId || null, videoType: workflowVideoType || selectedVideoType }) });
+      const jobResponse = await fetch(withChannelId('/api/jobs/manual', productId), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ originalBlobUrl: originalStored.url, dubbedBlobUrl: dubbedStored.url, originalName: originalFile.name, sourceLanguage: source, targetLanguage: target, projectName: title, folderId: projectFolderId || null, videoType: workflowVideoType || selectedVideoType, channelId: productId }) });
       const jobBody = await readApiJson(jobResponse);
       if (!jobResponse.ok) throw new Error(jobBody.error || 'Could not save this analysis to your history.');
       setAnalysisProgress({ stage: 'Transcribing and comparing both audio tracks', percent: 38, status: 'processing', startedAt });
-      const response = await fetch('/api/analyze', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ originalBlobUrl: originalStored.url, dubbedBlobUrl: dubbedStored.url, originalName: originalFile.name, sourceLanguage: source, targetLanguage: target, projectName: title, historyJobId: jobBody.jobId, progressId }) });
+      const response = await fetch('/api/analyze', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ originalBlobUrl: originalStored.url, dubbedBlobUrl: dubbedStored.url, originalName: originalFile.name, sourceLanguage: source, targetLanguage: target, projectName: title, historyJobId: jobBody.jobId, progressId, channelId: productId }) });
       const body = await readApiJson(response);
       if (!response.ok) throw new Error(body.error || 'Analysis failed.');
       const result = body as AnalysisReport;
-      result.originalVideoUrl = `/api/jobs/media?runId=${encodeURIComponent(jobBody.jobId)}&url=${encodeURIComponent(originalStored.url)}`;
-      result.dubbedVideoUrl = `/api/jobs/media?runId=${encodeURIComponent(jobBody.jobId)}&url=${encodeURIComponent(dubbedStored.url)}`;
+      result.originalVideoUrl = withChannelId(`/api/jobs/media?runId=${encodeURIComponent(jobBody.jobId)}&url=${encodeURIComponent(originalStored.url)}`, productId);
+      result.dubbedVideoUrl = withChannelId(`/api/jobs/media?runId=${encodeURIComponent(jobBody.jobId)}&url=${encodeURIComponent(dubbedStored.url)}`, productId);
       result.generatedBySarvam = false;
       const createdAt = new Date().toISOString();
       const project: Project = { title: result.project || title, source, target, status: qaProjectStatus(result), issues: result.findings.length, date: 'Just now', createdAt, updatedAt: createdAt, videoType: workflowVideoType || selectedVideoType, color: 'lilac', initials: title.slice(0, 2).toUpperCase(), jobId: jobBody.jobId, folderId: projectFolderId || undefined, workflowMode: 'review', sourceDurationSeconds: measuredDurationSeconds || undefined };
@@ -1319,7 +1334,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     setFolderError('');
     try {
       if (!folderVideoType) throw new Error('Choose Short-form or Long-form for this folder.');
-      const response = await fetch('/api/folders', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, videoType: folderVideoType }) });
+      const response = await fetch(withChannelId('/api/folders', productId), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, videoType: folderVideoType }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Could not create this folder.');
       const folder = body.folder as ProjectFolder;
@@ -1340,7 +1355,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     if (!folderTypeAssignmentId || folderTypeAssignmentSaving) return;
     setFolderTypeAssignmentSaving(true);
     try {
-      const response = await fetch('/api/folders', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folderId: folderTypeAssignmentId, videoType }) });
+      const response = await fetch(withChannelId('/api/folders', productId), { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folderId: folderTypeAssignmentId, videoType }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Could not assign this folder.');
       const updated = body.folder as ProjectFolder;
@@ -1362,7 +1377,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     setRenameFolderSaving(true);
     setRenameFolderError('');
     try {
-      const response = await fetch('/api/folders', {
+      const response = await fetch(withChannelId('/api/folders', productId), {
         method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folderId, name }),
       });
       const body = await response.json().catch(() => ({}));
@@ -1383,7 +1398,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     if (!folder?.is_owner || sharingFolderId) return;
     setSharingFolderId(folder.id);
     try {
-      const response = await fetch('/api/folders', {
+      const response = await fetch(withChannelId('/api/folders', productId), {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ folderId: folder.id, isShared: !folder.is_shared }),
@@ -1403,7 +1418,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
   async function saveFolderFeedbackLinks(formUrl: string, sheetUrl: string) {
     const folderId = activeFolderId;
     if (!folderId) throw new Error('Open a project folder before adding its feedback form.');
-    const response = await fetch('/api/folders', {
+    const response = await fetch(withChannelId('/api/folders', productId), {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ folderId, feedbackFormUrl: formUrl, feedbackSheetUrl: sheetUrl }),
@@ -1420,7 +1435,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     if (!folderId || deletingFolderId) return;
     setDeletingFolderId(folderId);
     try {
-      const response = await fetch('/api/folders', {
+      const response = await fetch(withChannelId('/api/folders', productId), {
         method: 'DELETE',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ folderId }),
@@ -1451,7 +1466,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     if ((project.folderId || null) === nextFolderId) return;
     setMovingProjectId(project.jobId);
     try {
-      const response = await fetch(`/api/jobs/${encodeURIComponent(project.jobId)}`, {
+      const response = await fetch(withChannelId(`/api/jobs/${encodeURIComponent(project.jobId)}`, productId), {
         method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folderId: nextFolderId }),
       });
       const body = await response.json().catch(() => ({}));
@@ -1476,11 +1491,11 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     if (!window.confirm('Archive the complete QA report, source video, and dubbed video in private Backblaze B2? After all three objects and their keys are saved, Satvic Studio will delete their Vercel Blob copies.')) return;
     setArchiveBusy(true);
     try {
-      const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/b2`, { method: 'POST' });
+      const response = await fetch(withChannelId(`/api/jobs/${encodeURIComponent(jobId)}/b2`, productId), { method: 'POST' });
       const body = await readApiJson(response);
       if (!response.ok) throw new Error(body.error || 'Could not archive this report in Backblaze B2.');
       const mediaPath = `/api/jobs/${encodeURIComponent(jobId)}/b2/media`;
-      setReport(current => current ? { ...current, originalVideoUrl: `${mediaPath}?track=source`, dubbedVideoUrl: `${mediaPath}?track=dub`, originalB2Key: body.originalB2Key, dubbedB2Key: body.dubbedB2Key, reportB2Key: body.reportB2Key } : current);
+      setReport(current => current ? { ...current, originalVideoUrl: withChannelId(`${mediaPath}?track=source`, productId), dubbedVideoUrl: withChannelId(`${mediaPath}?track=dub`, productId), originalB2Key: body.originalB2Key, dubbedB2Key: body.dubbedB2Key, reportB2Key: body.reportB2Key } : current);
       setNotice(body.warning || (body.vercelCopyDeleted ? 'The complete report and both videos are saved in private Backblaze B2. Their Vercel Blob copies were deleted.' : 'The complete report and both videos are saved in Backblaze B2. Vercel cleanup did not finish; the report is still safe in Backblaze B2.'));
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not save the complete archive to Backblaze B2. The Vercel copies were kept.');
@@ -1498,7 +1513,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
 
     setRenameProjectBusy(true);
     try {
-      const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, {
+      const response = await fetch(withChannelId(`/api/jobs/${encodeURIComponent(jobId)}`, productId), {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ projectName }),
@@ -1526,7 +1541,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     if (!project.jobId) { setNotice('This project cannot be deleted because its job ID is unavailable.'); return; }
     setDeletingProjectId(project.jobId);
     try {
-      const response = await fetch(`/api/jobs/${encodeURIComponent(project.jobId)}`, { method: 'DELETE' });
+      const response = await fetch(withChannelId(`/api/jobs/${encodeURIComponent(project.jobId)}`, productId), { method: 'DELETE' });
       const body = await readApiJson(response);
       if (!response.ok) throw new Error(body.error || 'Could not delete this project.');
       setProjects(current => current.filter(item => item.jobId !== project.jobId));
@@ -1744,7 +1759,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
       </section>}
 
       {!costEstimatePage && workflowDashboardOpen && !activeFolderId && <section className="workflow-overview-grid" aria-label={`${selectedVideoType === 'short' ? 'Short-form' : 'Long-form'} incoming video requests`}>
-        <IncomingVideoRequests videoType={selectedVideoType} selectedDate={selectedTaskDate} onRequestsChange={setIncomingRequests} onFolderCreated={(folder: IncomingVideoProjectFolder) => setFolders(current => [folder, ...current.filter(item => item.id !== folder.id)])}/>
+        <IncomingVideoRequests channelId={productId} videoType={selectedVideoType} selectedDate={selectedTaskDate} onRequestsChange={setIncomingRequests} onFolderCreated={(folder: IncomingVideoProjectFolder) => setFolders(current => [folder, ...current.filter(item => item.id !== folder.id)])}/>
 
         <section className="workflow-calendar-panel panel" aria-label="Filter incoming requests by date">
           <header className="workflow-overview-heading">
@@ -1766,7 +1781,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         </section>
       </section>}
 
-      {!costEstimatePage && workflowDashboardOpen && activeFolderId && <section className="folder-overview-grid" aria-label="Project overview"><IndiaCommunityMapCard projects={folderProjects} compact selectedState={selectedMapState} onStateSelect={setSelectedMapState}/><FeedbackCalendarCard folderId={activeFolderId} formUrl={activeFolder?.feedback_form_url} sheetUrl={activeFolder?.feedback_sheet_url} readOnly={!activeFolder?.is_owner} onSaveFormLinks={activeFolder?.is_owner ? saveFolderFeedbackLinks : undefined}/></section>}
+      {!costEstimatePage && workflowDashboardOpen && activeFolderId && <section className="folder-overview-grid" aria-label="Project overview"><IndiaCommunityMapCard projects={folderProjects} compact selectedState={selectedMapState} onStateSelect={setSelectedMapState}/><FeedbackCalendarCard channelId={productId} folderId={activeFolderId} formUrl={activeFolder?.feedback_form_url} sheetUrl={activeFolder?.feedback_sheet_url} readOnly={!activeFolder?.is_owner} onSaveFormLinks={activeFolder?.is_owner ? saveFolderFeedbackLinks : undefined}/></section>}
 
       {!costEstimatePage && !activeFolderId && !reportPage && <section className="folder-library panel" aria-label="Project folders">
         <div className="panel-heading"><div><div className="section-kicker">YOUR WORKSPACE</div><h3>Project folders <span className="heading-count">{folderLibraryFolders.length}</span></h3></div><div className="project-tools">

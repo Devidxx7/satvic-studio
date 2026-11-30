@@ -2,6 +2,7 @@ import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from '@aws-sd
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { createClient } from '@/lib/supabase/server';
 import { getB2Client, getB2Config } from '@/lib/b2/client';
+import { isChannelId } from '@/features/products/registry';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -36,14 +37,18 @@ async function readRecord(bucket: string, userId: string) {
   }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const { supabase, user } = await getUser();
   if (!user) return Response.json({ error: 'Sign in to view notifications.' }, { status: 401 });
 
   try {
+    const channelId = new URL(request.url).searchParams.get('channelId');
+    if (channelId !== null && !isChannelId(channelId)) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
     const { bucket } = getB2Config();
+    let jobsQuery = supabase.from('qa_jobs').select('id,run_id,channel_id,project_name,status,issue_count,error_message,created_at,updated_at').eq('user_id', user.id).order('updated_at', { ascending: false }).limit(100);
+    if (channelId) jobsQuery = jobsQuery.eq('channel_id', channelId);
     const [{ data: jobs, error }, record] = await Promise.all([
-      supabase.from('qa_jobs').select('id,run_id,project_name,status,issue_count,error_message,created_at,updated_at').eq('user_id', user.id).order('updated_at', { ascending: false }).limit(100),
+      jobsQuery,
       readRecord(bucket, user.id),
     ]);
     if (error) throw error;
@@ -58,7 +63,7 @@ export async function GET() {
         description: job.status === 'failed' ? `${job.project_name}: ${job.error_message || 'Open the project to review the issue.'}` : `${job.project_name} is ready. ${job.issue_count} finding${job.issue_count === 1 ? '' : 's'} to review.`,
         kind: 'Satvic Studio',
         createdAt: job.updated_at || job.created_at,
-        href: `/dashboard/satvic-movement?qaRunId=${encodeURIComponent(runId)}`,
+        href: `/dashboard/${job.channel_id}?qaRunId=${encodeURIComponent(runId)}`,
       }];
     });
     const dismissed = new Set(record.dismissed);

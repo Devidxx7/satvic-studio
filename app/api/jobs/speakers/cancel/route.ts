@@ -1,6 +1,8 @@
 import { del } from '@vercel/blob';
 import { NextResponse } from 'next/server';
 import { createClient } from '../../../../../lib/supabase/server';
+import { isChannelId } from '../../../../../features/products/registry';
+import { isChannelJobBlobUrl } from '../../../../../lib/products/channel-scope';
 
 export const runtime = 'nodejs';
 export const maxDuration = 30;
@@ -14,10 +16,11 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'Private video storage is not configured; the temporary upload could not be deleted.' }, { status: 503 });
     }
 
-    const body = await request.json() as { originalBlobUrl?: unknown };
-    if (typeof body.originalBlobUrl !== 'string') {
+    const body = await request.json() as { originalBlobUrl?: unknown; channelId?: unknown };
+    if (typeof body.originalBlobUrl !== 'string' || !isChannelId(body.channelId)) {
       return NextResponse.json({ error: 'The temporary source URL is missing.' }, { status: 400 });
     }
+    const channelId = body.channelId;
 
     let blobUrl: URL;
     try {
@@ -29,21 +32,15 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'The temporary source URL is not a Vercel Blob URL.' }, { status: 400 });
     }
 
-    let pathname: string;
-    try {
-      pathname = decodeURIComponent(blobUrl.pathname).replace(/^\/+/, '');
-    } catch {
-      return NextResponse.json({ error: 'The temporary source path is invalid.' }, { status: 400 });
-    }
-    const expectedPrefix = `satvic-users/${user.id}/satvic-jobs/`;
-    if (!pathname.startsWith(expectedPrefix)) {
-      return NextResponse.json({ error: 'That source upload does not belong to your account.' }, { status: 403 });
+    if (!isChannelJobBlobUrl(blobUrl.href, user.id, channelId)) {
+      return NextResponse.json({ error: 'That source upload does not belong to this channel.' }, { status: 403 });
     }
 
     const { data: referencedJob, error: lookupError } = await supabase
       .from('qa_jobs')
       .select('id')
       .eq('user_id', user.id)
+      .eq('channel_id', channelId)
       .eq('original_blob_url', blobUrl.href)
       .limit(1)
       .maybeSingle();

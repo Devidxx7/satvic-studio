@@ -3,6 +3,7 @@ import { Upload } from '@aws-sdk/lib-storage';
 import { del, get } from '@vercel/blob';
 import { createClient } from '../../../../../lib/supabase/server';
 import { getB2Client, getB2Config } from '../../../../../lib/b2/client';
+import { channelIdFromUrl } from '../../../../../lib/products/channel-scope';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -24,12 +25,12 @@ async function uploadAsset(asset: Asset, bucket: string) {
   }).done();
 }
 
-async function clearVercelCopies(supabase: Awaited<ReturnType<typeof createClient>>, job: { id: string; original_blob_url: string | null; dubbed_blob_url: string | null; report_blob_url: string | null }) {
+async function clearVercelCopies(supabase: Awaited<ReturnType<typeof createClient>>, job: { id: string; channel_id: string; original_blob_url: string | null; dubbed_blob_url: string | null; report_blob_url: string | null }) {
   const urls = [job.original_blob_url, job.dubbed_blob_url, job.report_blob_url].filter((url): url is string => Boolean(url));
   if (!urls.length) return { deleted: true };
   try {
     await del(urls);
-    const { error } = await supabase.from('qa_jobs').update({ original_blob_url: null, dubbed_blob_url: null, report_blob_url: null, updated_at: new Date().toISOString() }).eq('id', job.id);
+    const { error } = await supabase.from('qa_jobs').update({ original_blob_url: null, dubbed_blob_url: null, report_blob_url: null, updated_at: new Date().toISOString() }).eq('id', job.id).eq('channel_id', job.channel_id);
     if (error) return { deleted: true, warning: `B2 has the complete archive, but Vercel cleanup metadata needs attention: ${error.message}` };
     return { deleted: true };
   } catch (error) {
@@ -37,14 +38,16 @@ async function clearVercelCopies(supabase: Awaited<ReturnType<typeof createClien
   }
 }
 
-export async function POST(_request: Request, { params }: { params: Promise<{ runId: string }> }) {
+export async function POST(request: Request, { params }: { params: Promise<{ runId: string }> }) {
   try {
+    const channelId = channelIdFromUrl(new URL(request.url));
+    if (!channelId) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
     const { runId } = await params;
     if (!/^[\w-]{8,160}$/.test(runId)) return Response.json({ error: 'Invalid job ID.' }, { status: 400 });
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return Response.json({ error: 'Sign in before archiving this report.' }, { status: 401 });
-    const lookup = supabase.from('qa_jobs').select('id,run_id,status,project_name,original_name,source_language,target_language,original_blob_url,dubbed_blob_url,report_blob_url,original_b2_key,dubbed_b2_key,report_b2_key').eq('user_id', user.id);
+    const lookup = supabase.from('qa_jobs').select('id,run_id,channel_id,status,project_name,original_name,source_language,target_language,original_blob_url,dubbed_blob_url,report_blob_url,original_b2_key,dubbed_b2_key,report_b2_key').eq('user_id', user.id).eq('channel_id', channelId);
     const { data: job, error } = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(runId)
       ? await lookup.eq('id', runId).maybeSingle()
       : await lookup.eq('run_id', runId).maybeSingle();
@@ -53,7 +56,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ ru
     if (job.status !== 'completed') return Response.json({ error: 'Wait until the job is complete before archiving it.' }, { status: 409 });
     const config = getB2Config();
     getB2Client();
-    const prefix = `satvic-archive/${user.id}/${job.id}`;
+    const prefix = `satvic-archive/${user.id}/${channelId}/${job.id}`;
     const sourceExtension = job.original_name.match(/\.[a-z\d]{1,8}$/i)?.[0] || '.mp4';
     const assets: Asset[] = [
       { kind: 'source', blobUrl: job.original_blob_url, key: job.original_b2_key || `${prefix}/source${sourceExtension}`, contentType: 'video/mp4' },
@@ -64,10 +67,10 @@ export async function POST(_request: Request, { params }: { params: Promise<{ ru
       if (asset.kind === 'source' ? job.original_b2_key : asset.kind === 'dub' ? job.dubbed_b2_key : job.report_b2_key) continue;
       await uploadAsset(asset, config.bucket);
     }
-    const { error: saveError } = await supabase.from('qa_jobs').update({ original_b2_key: assets[0].key, dubbed_b2_key: assets[1].key, report_b2_key: assets[2].key, updated_at: new Date().toISOString() }).eq('id', job.id).eq('user_id', user.id);
+    const { error: saveError } = await supabase.from('qa_jobs').update({ original_b2_key: assets[0].key, dubbed_b2_key: assets[1].key, report_b2_key: assets[2].key, updated_at: new Date().toISOString() }).eq('id', job.id).eq('user_id', user.id).eq('channel_id', channelId);
     if (saveError) throw new Error(`Backblaze B2 received all three files, but Satvic Studio could not save their archive keys: ${saveError.message}. Vercel copies were kept.`);
     const cleanup = await clearVercelCopies(supabase, job);
-    return Response.json({ archived: true, originalB2Key: assets[0].key, dubbedB2Key: assets[1].key, reportB2Key: assets[2].key, vercelCopyDeleted: cleanup.deleted, warning: cleanup.warning || null, mediaPath: `/api/jobs/${encodeURIComponent(runId)}/b2/media` });
+    return Response.json({ archived: true, originalB2Key: assets[0].key, dubbedB2Key: assets[1].key, reportB2Key: assets[2].key, vercelCopyDeleted: cleanup.deleted, warning: cleanup.warning || null, mediaPath: `/api/jobs/${encodeURIComponent(runId)}/b2/media?channelId=${encodeURIComponent(channelId)}` });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Could not save the complete archive to Backblaze B2.';
     console.error(`[api/jobs/b2] ${message}`);

@@ -21,6 +21,7 @@ export type IncomingVideoRequest = {
 export type IncomingVideoProjectFolder = {
   id: string;
   name: string;
+  channel_id: ChannelId;
   created_at: string;
   video_type: 'short' | 'long';
   feedback_form_url: string | null;
@@ -33,6 +34,7 @@ export type IncomingVideoProjectFolder = {
 };
 
 type Props = {
+  channelId: ChannelId;
   videoType: 'short' | 'long';
   selectedDate: string | null;
   onRequestsChange?: (requests: IncomingVideoRequest[]) => void;
@@ -44,7 +46,7 @@ function requestDateKey(value: string) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-export default function IncomingVideoRequests({ videoType, selectedDate, onRequestsChange, onFolderCreated }: Props) {
+export default function IncomingVideoRequests({ channelId, videoType, selectedDate, onRequestsChange, onFolderCreated }: Props) {
   const [requests, setRequests] = useState<IncomingVideoRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -58,7 +60,7 @@ export default function IncomingVideoRequests({ videoType, selectedDate, onReque
   async function loadRequests(isRefresh = false) {
     if (isRefresh) setRefreshing(true);
     try {
-      const response = await fetch('/api/video-manager/requests', { cache: 'no-store' });
+      const response = await fetch(`/api/video-manager/requests?channelId=${encodeURIComponent(channelId)}`, { cache: 'no-store' });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Could not load incoming requests.');
       setRequests(body.requests || []);
@@ -80,7 +82,7 @@ export default function IncomingVideoRequests({ videoType, selectedDate, onReque
       const response = await fetch('/api/video-manager/requests', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: request.id, status }),
+        body: JSON.stringify({ id: request.id, status, channelId }),
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Could not update this request.');
@@ -97,10 +99,12 @@ export default function IncomingVideoRequests({ videoType, selectedDate, onReque
   }
 
   useEffect(() => {
+    setRequests([]);
+    setLoading(true);
     void loadRequests();
     const timer = window.setInterval(() => void loadRequests(), 30000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [channelId]);
 
   useEffect(() => { onRequestsChange?.(requests); }, [onRequestsChange, requests]);
 

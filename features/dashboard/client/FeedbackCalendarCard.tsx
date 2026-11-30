@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, Clock3, Languages, Link2, LoaderCircle, MessageSquare, RefreshCw, Video, X } from 'lucide-react';
+import { type ChannelId } from '@/features/products/registry';
+import { withChannelId } from '@/lib/products/channel-scope';
 
 export type FeedbackEntry = {
   id: string;
@@ -15,11 +17,11 @@ export type FeedbackEntry = {
   respondent?: string;
 };
 
-type Props = { folderId: string; formUrl?: string | null; sheetUrl?: string | null; readOnly?: boolean; onSaveFormLinks?: (formUrl: string, sheetUrl: string) => Promise<void> };
+type Props = { channelId: ChannelId; folderId: string; formUrl?: string | null; sheetUrl?: string | null; readOnly?: boolean; onSaveFormLinks?: (formUrl: string, sheetUrl: string) => Promise<void> };
 
 const dateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
-export default function FeedbackCalendarCard({ folderId, formUrl = '', sheetUrl = '', readOnly = false, onSaveFormLinks }: Props) {
+export default function FeedbackCalendarCard({ channelId, folderId, formUrl = '', sheetUrl = '', readOnly = false, onSaveFormLinks }: Props) {
   const [visibleMonth, setVisibleMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [formSettingsOpen, setFormSettingsOpen] = useState(false);
@@ -47,10 +49,11 @@ export default function FeedbackCalendarCard({ folderId, formUrl = '', sheetUrl 
 
   const loadResponses = useCallback(async () => {
     if (!folderId || !sheetUrl) { setEntries([]); setResponsesError(''); setResponsesLoading(false); return; }
+    setEntries([]);
     setResponsesLoading(true);
     setResponsesError('');
     try {
-      const response = await fetch(`/api/folders/${encodeURIComponent(folderId)}/feedback`, { cache: 'no-store' });
+      const response = await fetch(withChannelId(`/api/folders/${encodeURIComponent(folderId)}/feedback`, channelId), { cache: 'no-store' });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Could not load feedback responses.');
       setEntries(Array.isArray(body.entries) ? body.entries : []);
@@ -60,7 +63,7 @@ export default function FeedbackCalendarCard({ folderId, formUrl = '', sheetUrl 
     } finally {
       setResponsesLoading(false);
     }
-  }, [folderId, sheetUrl]);
+  }, [channelId, folderId, sheetUrl]);
 
   useEffect(() => { void loadResponses(); }, [loadResponses]);
 
@@ -100,7 +103,7 @@ export default function FeedbackCalendarCard({ folderId, formUrl = '', sheetUrl 
     setActioningEntryId(entry.id);
     setActionError('');
     try {
-      const response = await fetch(`/api/folders/${encodeURIComponent(folderId)}/feedback/action`, {
+      const response = await fetch(withChannelId(`/api/folders/${encodeURIComponent(folderId)}/feedback/action`, channelId), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ feedbackId: entry.id }),
       });
       const body = await response.json().catch(() => ({}));

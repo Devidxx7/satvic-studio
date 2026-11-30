@@ -3,8 +3,11 @@ import { sleep } from 'workflow';
 import { createAdminClient } from '../lib/supabase/admin';
 import { sendGmailJobEmail } from '../lib/email/gmail';
 import { appUrl } from '../lib/app-url';
+import { channelJobPath } from '../lib/products/channel-scope';
+import type { ChannelId } from '../features/products/registry';
 
 type JobInput = {
+  channelId: ChannelId;
   originalBlobUrl: string;
   originalName: string;
   sourceLanguage: string;
@@ -23,7 +26,7 @@ async function updateHistory(input: JobInput, values: Record<string, unknown>) {
   'use step';
   try {
     const admin = createAdminClient();
-    const { error } = await admin.from('qa_jobs').update({ ...values, updated_at: new Date().toISOString() }).eq('id', input.dbJobId).eq('user_id', input.userId);
+    const { error } = await admin.from('qa_jobs').update({ ...values, updated_at: new Date().toISOString() }).eq('id', input.dbJobId).eq('user_id', input.userId).eq('channel_id', input.channelId);
     if (error) console.error(`[dubbing-workflow] Could not update Supabase history: ${error.message}`);
   } catch (error) {
     console.error('[dubbing-workflow] Could not update Supabase history.', error);
@@ -154,11 +157,11 @@ async function downloadSubtitle(downloadUrl: string | null) {
   }
 }
 
-async function saveDub(downloadUrl: string, userId: string, jobId: string) {
+async function saveDub(downloadUrl: string, userId: string, channelId: ChannelId, jobId: string) {
   'use step';
   const response = await fetch(downloadUrl, { cache: 'no-store', signal: AbortSignal.timeout(240_000) });
   if (!response.ok || !response.body) throw new Error(`Downloading the Sarvam dub failed (${response.status}).`);
-  const blob = await put(`satvic-users/${userId}/satvic-jobs/${jobId}-dub.mp4`, response.body, { access: 'private', contentType: 'video/mp4', addRandomSuffix: true, multipart: true });
+  const blob = await put(channelJobPath(userId, channelId, `${jobId}-dub.mp4`), response.body, { access: 'private', contentType: 'video/mp4', addRandomSuffix: true, multipart: true });
   return blob.url;
 }
 
@@ -173,7 +176,7 @@ async function runQaAttempt(input: JobInput, dubbedBlobUrl: string, dubbedSubtit
   try {
     response = await fetch(`${appUrl}/api/analyze`, {
       method: 'POST', headers,
-      body: JSON.stringify({ originalBlobUrl: input.originalBlobUrl, dubbedBlobUrl, dubbedSubtitleSrt, generatedBySarvam: true, reviewOnly: Boolean(reviewRunId), reviewRunId, originalName: input.originalName, projectName: input.projectName, sourceLanguage: input.sourceLanguage, targetLanguage: input.targetLanguage, historyJobId: input.dbJobId, userId: input.userId, notificationEmail: input.notificationEmail }),
+      body: JSON.stringify({ originalBlobUrl: input.originalBlobUrl, dubbedBlobUrl, dubbedSubtitleSrt, generatedBySarvam: true, reviewOnly: Boolean(reviewRunId), reviewRunId, originalName: input.originalName, projectName: input.projectName, sourceLanguage: input.sourceLanguage, targetLanguage: input.targetLanguage, channelId: input.channelId, historyJobId: input.dbJobId, userId: input.userId, notificationEmail: input.notificationEmail }),
       signal: AbortSignal.timeout(285_000),
     });
   } catch (error) {
@@ -202,7 +205,7 @@ async function runQaAttempt(input: JobInput, dubbedBlobUrl: string, dubbedSubtit
     return { jobError: `QA returned HTTP ${response.status}, but the response was not JSON (${response.headers.get('content-type') || 'unknown content type'}): ${text.trim().slice(0, 1200) || 'empty response'}`, dubbedBlobUrl };
   }
   const report = { ...body, generatedBySarvam: true, originalVideoUrl: input.originalBlobUrl, dubbedVideoUrl: dubbedBlobUrl };
-  const storedReport = await put(`satvic-users/${input.userId}/satvic-jobs/${crypto.randomUUID()}-qa-report.json`, JSON.stringify(report), { access: 'private', contentType: 'application/json', addRandomSuffix: true });
+  const storedReport = await put(channelJobPath(input.userId, input.channelId, `${crypto.randomUUID()}-qa-report.json`), JSON.stringify(report), { access: 'private', contentType: 'application/json', addRandomSuffix: true });
   const reviewComplete = body.reviewComplete === true;
   const reviewWarning = reviewComplete ? null : body.transcriptCrossCheckError || (Array.isArray(body.reviewCoverageWarnings) ? body.reviewCoverageWarnings.join(' ') : '') || 'The transcript cross-check or timing coverage did not complete.';
   return { reportBlobUrl: storedReport.url, dubbedBlobUrl, issueCount: Array.isArray(body.findings) ? body.findings.length : 0, reviewComplete, voiceReviewComplete: body.audioReviewCompleted === true, transcriptReviewComplete: body.transcriptCrossCheckAvailable === true, reviewWarning };
@@ -257,7 +260,7 @@ export async function generateAndReview(input: GeneratedJobInput) {
     if (!current.ready || !current.downloadUrl) throw new Error('Sarvam has not finished the dubbing export within 12 hours.');
     logPhase('sarvam-dub-and-export');
     const [dubbedBlobUrl, dubbedSubtitleSrt] = await Promise.all([
-      saveDub(current.downloadUrl, input.userId, input.dbJobId),
+      saveDub(current.downloadUrl, input.userId, input.channelId, input.dbJobId),
       downloadSubtitle('subtitleDownloadUrl' in current ? current.subtitleDownloadUrl || null : null),
     ]);
     savedDubbedBlobUrl = dubbedBlobUrl;
