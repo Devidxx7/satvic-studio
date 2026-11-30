@@ -2184,18 +2184,9 @@ html:has(.app-shell.product-video-manager[data-mode=dark]),body:has(.app-shell.p
 .app-shell.product-video-manager .video-manager-dashboard-status .video-manager-status-header .welcome-subtitle{margin-top:7px;color:var(--studio-body);font-size:12px}
 .app-shell.product-video-manager .video-manager-dashboard-status .video-manager-refresh{min-height:37px;border-color:var(--studio-line);background:#fff;color:var(--studio-accent-deep);transition:background .15s,border-color .15s,transform .15s}
 .app-shell.product-video-manager .video-manager-dashboard-status .video-manager-refresh:hover:not(:disabled){transform:translateY(-1px);border-color:var(--studio-accent);background:var(--studio-soft)}
-.app-shell.product-video-manager .video-manager-channel-dashboards{display:grid;gap:10px;margin:0 0 16px}
-.app-shell.product-video-manager .video-manager-channel-dashboards>header .section-kicker{color:var(--studio-accent);font-size:8px;letter-spacing:.12em}
-.app-shell.product-video-manager .video-manager-channel-dashboards>header p{margin:4px 0 0;color:var(--studio-body);font:400 10px/1.5 "Matter"}
-.app-shell.product-video-manager .video-manager-channel-dashboard-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
-.app-shell.product-video-manager .video-manager-channel-dashboard{display:flex;min-width:0;min-height:66px;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--studio-line);border-radius:11px;background:#fff;color:var(--studio-body);text-align:left;cursor:pointer;transition:border-color .15s,background .15s,transform .15s}
-.app-shell.product-video-manager .video-manager-channel-dashboard:hover{transform:translateY(-1px);border-color:var(--studio-accent)}
-.app-shell.product-video-manager .video-manager-channel-dashboard.selected{border-color:var(--studio-accent);background:var(--studio-soft);color:var(--studio-accent-deep)}
-.app-shell.product-video-manager .video-manager-channel-dashboard>.channel-logo{width:32px;height:32px;flex:none;border-radius:50%}
-.app-shell.product-video-manager .video-manager-channel-dashboard>span{display:grid;min-width:0;gap:4px}
-.app-shell.product-video-manager .video-manager-channel-dashboard b{overflow:hidden;color:inherit;font:600 10px/1.25 "Matter";text-overflow:ellipsis;white-space:nowrap}
-.app-shell.product-video-manager .video-manager-channel-dashboard small{color:var(--studio-body);font:400 8px/1.2 "Matter"}
-.app-shell.product-video-manager .video-manager-channel-dashboard>svg{flex:none;margin-left:auto;color:var(--studio-accent)}
+.app-shell.product-video-manager .video-manager-channel-nav{border-color:var(--studio-line)}
+.app-shell.product-video-manager .video-manager-channel-nav .nav-subitem-channel-logo{width:27px;height:27px;flex:none;border-radius:50%}
+.app-shell.product-video-manager .video-manager-channel-nav .nav-subitem>span:last-child{font-size:10px}
 .app-shell.product-video-manager .video-manager-status-metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:0 0 18px;padding:5px 10px;border:1px solid var(--studio-line);border-radius:13px;background:#fff;box-shadow:none}
 .app-shell.product-video-manager .video-manager-status-metrics .metric-card{position:relative;display:grid;min-height:83px;grid-template-columns:34px minmax(0,1fr);grid-template-rows:auto auto;align-content:center;align-items:center;justify-items:start;gap:4px 11px;padding:12px 18px;border:0;border-radius:0;background:transparent;box-shadow:none}
 .app-shell.product-video-manager .video-manager-status-metrics .metric-card:not(:last-child)::after{position:absolute;top:50%;right:0;width:1px;height:40px;transform:translateY(-50%);background:var(--studio-line);content:""}
@@ -2241,10 +2232,10 @@ html:has(.app-shell.product-video-manager[data-mode=dark]),body:has(.app-shell.p
 .app-shell.product-video-manager[data-mode=dark] .video-manager-dashboard-status .video-manager-status-header h1{color:var(--studio-dark-text)}
 .app-shell.product-video-manager[data-mode=dark] .video-manager-dashboard-status .video-manager-status-header .welcome-subtitle{color:var(--studio-dark-muted)}
 .app-shell.product-video-manager[data-mode=dark] .video-manager-dashboard-status .video-manager-refresh{border-color:var(--studio-dark-border);background:var(--studio-dark-raised);color:var(--studio-dark-text)}
-.app-shell.product-video-manager[data-mode=dark] .video-manager-channel-dashboards>header p,.app-shell.product-video-manager[data-mode=dark] .video-manager-channel-dashboard small{color:var(--studio-dark-muted)}
-.app-shell.product-video-manager[data-mode=dark] .video-manager-channel-dashboard{border-color:var(--studio-dark-border);background:var(--studio-dark-surface);color:var(--studio-dark-text)}
-.app-shell.product-video-manager[data-mode=dark] .video-manager-channel-dashboard:hover,.app-shell.product-video-manager[data-mode=dark] .video-manager-channel-dashboard.selected{border-color:var(--studio-accent);background:var(--studio-dark-raised)}
-.app-shell.product-video-manager[data-mode=dark] .video-manager-channel-dashboard.selected{color:var(--studio-dark-text)}
+.app-shell.product-video-manager[data-mode=dark] .video-manager-channel-nav{border-color:var(--studio-dark-border)}
+.app-shell.product-video-manager[data-mode=dark] .video-manager-channel-nav .nav-subitem:hover,.app-shell.product-video-manager[data-mode=dark] .video-manager-channel-nav .nav-subitem.active{background:var(--studio-dark-raised)}
+.app-shell.product-video-manager[data-mode=dark] .video-manager-channel-nav .nav-subitem>span:last-child{color:var(--studio-dark-text)}
+.app-shell.product-video-manager[data-mode=dark] .video-manager-channel-nav .nav-subitem small{color:var(--studio-dark-muted)}
 .app-shell.product-video-manager[data-mode=dark] .video-manager-status-metrics{border-color:var(--studio-dark-border);background:var(--studio-dark-surface)}
 .app-shell.product-video-manager[data-mode=dark] .video-manager-status-metrics .metric-card{border:0!important;background:transparent!important;box-shadow:none!important}
 .app-shell.product-video-manager[data-mode=dark] .video-manager-status-metrics .metric-card:not(:last-child)::after{background:var(--studio-dark-border)}
@@ -2274,7 +2265,6 @@ html:has(.app-shell.product-video-manager[data-mode=dark]),body:has(.app-shell.p
 .app-shell.product-video-manager[data-mode=dark] .video-manager-source-link{color:var(--studio-accent)}
 @media(max-width:760px){
   .app-shell.product-video-manager .video-manager-dashboard-status{padding-bottom:12px}
-  .app-shell.product-video-manager .video-manager-channel-dashboard-options{grid-template-columns:repeat(2,minmax(0,1fr))}
   .app-shell.product-video-manager .video-manager-status-metrics{grid-template-columns:repeat(2,minmax(0,1fr));padding:4px 8px}
   .app-shell.product-video-manager .video-manager-status-metrics .metric-card{min-height:74px;padding:10px 12px}
   .app-shell.product-video-manager .video-manager-status-metrics .metric-card:not(:last-child)::after{display:none}
@@ -2288,10 +2278,6 @@ html:has(.app-shell.product-video-manager[data-mode=dark]),body:has(.app-shell.p
   .app-shell.product-video-manager .video-manager-dashboard-status .video-manager-status-header{align-items:flex-start;flex-direction:row}
   .app-shell.product-video-manager .video-manager-dashboard-status .video-manager-status-header h1{font-size:24px}
   .app-shell.product-video-manager .video-manager-dashboard-status .video-manager-refresh{min-height:34px;padding:0 8px;font-size:9px}
-  .app-shell.product-video-manager .video-manager-channel-dashboard{min-height:58px;gap:7px;padding:8px}
-  .app-shell.product-video-manager .video-manager-channel-dashboard>.channel-logo{width:27px;height:27px}
-  .app-shell.product-video-manager .video-manager-channel-dashboard b{font-size:9px}
-  .app-shell.product-video-manager .video-manager-channel-dashboard small{font-size:7px}
   .app-shell.product-video-manager .video-manager-requests .panel-heading{padding:16px}
   .app-shell.product-video-manager .video-manager-request-tools{align-items:flex-start;flex-direction:column}
   .app-shell.product-video-manager .video-manager-request-search{width:100%;min-width:0}

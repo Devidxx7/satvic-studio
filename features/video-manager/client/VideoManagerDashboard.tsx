@@ -188,6 +188,12 @@ export default function VideoManagerDashboard({
       : [...current, language]);
   }
 
+  function selectRequestChannel(nextChannelId: ChannelId) {
+    setRequestChannelId(nextChannelId);
+    setRequestFilter('all');
+    setRequestSearchQuery('');
+  }
+
   async function submitRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitError('');
@@ -264,6 +270,9 @@ export default function VideoManagerDashboard({
       accountEmail={accountEmail}
       accountAvatar={accountAvatar}
       initialFeatureId="create-job"
+      selectedFeatureId={activeView}
+      selectedVideoManagerChannelId={requestChannelId}
+      onVideoManagerChannelSelect={selectRequestChannel}
       onFeatureSelect={setActiveView}
     >
       <div className={`video-manager-dashboard${activeView === 'request-status' ? ' video-manager-dashboard-status' : ''}`}>
@@ -348,33 +357,12 @@ export default function VideoManagerDashboard({
           <header className="welcome-row video-manager-status-header">
             <div>
               <h1>Request status</h1>
-              <p className="welcome-subtitle">See where each video is in the dubbing workflow.</p>
+              <p className="welcome-subtitle">{getChannel(requestChannelId)?.name || 'Selected channel'} · See where each video is in the dubbing workflow.</p>
             </div>
             <button type="button" className="video-manager-refresh" onClick={() => void loadRequests(true)} disabled={requestsRefreshing}>
               {requestsRefreshing ? <LoaderCircle size={15} className="spin"/> : <RefreshCw size={15}/>} Refresh
             </button>
           </header>
-
-          <section className="video-manager-channel-dashboards" aria-label="YouTube channel dashboards">
-            <header><span className="section-kicker">CHANNEL DASHBOARDS</span><p>Select a channel to view its requests and status summary.</p></header>
-            <div className="video-manager-channel-dashboard-options" role="group" aria-label="Select YouTube channel dashboard">
-              {SATVIC_CHANNELS.map(channel => <button
-                type="button"
-                key={channel.id}
-                className={`video-manager-channel-dashboard${requestChannelId === channel.id ? ' selected' : ''}`}
-                aria-pressed={requestChannelId === channel.id}
-                onClick={() => {
-                  setRequestChannelId(channel.id);
-                  setRequestFilter('all');
-                  setRequestSearchQuery('');
-                }}
-              >
-                <ChannelLogo channelId={channel.id}/>
-                <span><b>{channel.name}</b><small>{channel.handle}</small></span>
-                {requestChannelId === channel.id && <Check size={16} aria-hidden="true"/>}
-              </button>)}
-            </div>
-          </section>
 
           <section className="video-manager-status-metrics" aria-label="Request summary">
             <article className="metric-card"><span className="video-manager-metric-icon"><Languages size={17}/></span><b>{requestCounts.all}</b><small>Total requests</small></article>

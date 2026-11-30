@@ -8,7 +8,7 @@ import {
   PanelLeftOpen, Plus, Sun, Trash2, Video, X, Youtube, type LucideIcon,
 } from 'lucide-react';
 import { signOut } from '@/features/auth/server/actions';
-import { getProduct, products, type ProductDefinition, type ProductFeature, type ProductId } from '@/features/products/registry';
+import { getProduct, products, SATVIC_CHANNELS, type ChannelId, type ProductDefinition, type ProductFeature, type ProductId } from '@/features/products/registry';
 import ChannelLogo from '@/features/products/ChannelLogo';
 import { getProfileAvatarSrc } from '@/features/auth/profile-avatar';
 import PendingSubmitButton from '@/features/auth/components/PendingSubmitButton';
@@ -30,6 +30,9 @@ type ProductDashboardShellProps = {
   accountEmail: string;
   accountAvatar?: string;
   onFeatureSelect?: (featureId: string) => void;
+  selectedFeatureId?: string;
+  selectedVideoManagerChannelId?: ChannelId;
+  onVideoManagerChannelSelect?: (channelId: ChannelId) => void;
   onVideoTypeSelect?: (videoType: 'short' | 'long') => void;
   selectedVideoType?: 'short' | 'long' | null;
   initialFeatureId?: string;
@@ -51,6 +54,9 @@ export default function ProductDashboardShell({
   accountEmail,
   accountAvatar = 'sage',
   onFeatureSelect,
+  selectedFeatureId,
+  selectedVideoManagerChannelId,
+  onVideoManagerChannelSelect,
   onVideoTypeSelect,
   selectedVideoType,
   initialFeatureId,
@@ -130,6 +136,14 @@ export default function ProductDashboardShell({
   }, [onFeatureSelect, product.groups, productId, searchParams]);
 
   useEffect(() => {
+    if (!selectedFeatureId || !product.groups.some(group => group.features.some(feature => feature.id === selectedFeatureId))) return;
+    setActiveFeatureId(selectedFeatureId);
+    if (productId === 'video-manager' && selectedFeatureId === 'request-status') {
+      setExpandedFeatureId(selectedFeatureId);
+    }
+  }, [product.groups, productId, selectedFeatureId]);
+
+  useEffect(() => {
     if (!accountMenuOpen) {
       setAppThemeOpen(false);
       return;
@@ -154,14 +168,17 @@ export default function ProductDashboardShell({
     setNavOpen(false);
   };
   const toggleFeature = (feature: ProductFeature) => {
-    if (!feature.videoTypes?.length) {
+    const hasChannelDashboard = productId === 'video-manager' && feature.id === 'request-status';
+    if (!feature.videoTypes?.length && !hasChannelDashboard) {
       chooseFeature(feature);
       return;
     }
     setNotificationOpen(false);
+    const wasActive = activeFeatureId === feature.id;
     setActiveFeatureId(feature.id);
     onFeatureSelect?.(feature.id);
-    setExpandedFeatureId(current => current === feature.id ? null : feature.id);
+    setExpandedFeatureId(current => wasActive && current === feature.id ? null : feature.id);
+    setNavOpen(false);
   };
   const chooseVideoType = (feature: ProductFeature, videoType: 'short' | 'long') => {
     setNotificationOpen(false);
@@ -335,15 +352,33 @@ export default function ProductDashboardShell({
         {product.groups.map(group => <div className="product-nav-group" key={group.label || product.id}>{group.label && <div className="nav-label nav-label-spaced">{group.label}</div>}<nav className="main-nav">{group.features.map(feature => {
           const Icon = featureIcons[feature.icon];
           const videoTypes = feature.videoTypes || [];
+          const hasChannelDashboard = productId === 'video-manager' && feature.id === 'request-status';
+          const hasNestedNavigation = videoTypes.length > 0 || hasChannelDashboard;
           const expanded = expandedFeatureId === feature.id;
           return <div className={`nav-feature-wrap${expanded ? ' expanded' : ''}`} key={feature.id}>
-            <button type="button" title={feature.label} className={`nav-item${activeFeatureId === feature.id ? ' active' : ''}`} aria-expanded={videoTypes.length ? expanded : undefined} onClick={() => toggleFeature(feature)}>
-              <Icon size={18} /><span>{feature.label}</span>{videoTypes.length > 0 && <ChevronDown className={`nav-feature-chevron${expanded ? ' open' : ''}`} size={14}/>}
+            <button type="button" title={feature.label} className={`nav-item${activeFeatureId === feature.id ? ' active' : ''}`} aria-expanded={hasNestedNavigation ? expanded : undefined} onClick={() => toggleFeature(feature)}>
+              <Icon size={18} /><span>{feature.label}</span>{hasNestedNavigation && <ChevronDown className={`nav-feature-chevron${expanded ? ' open' : ''}`} size={14}/>}
             </button>
             {videoTypes.length > 0 && expanded && <div className="nav-subnav" aria-label={`${feature.label} video formats`}>
               {videoTypes.map(videoType => <button type="button" className={`nav-subitem${activeVideoType === videoType ? ' active' : ''}`} key={videoType} onClick={() => chooseVideoType(feature, videoType)}>
                 <span className={`nav-subitem-icon ${videoType}`}>{videoType === 'short' ? <span className="video-platform-pair"><Instagram size={12}/><Youtube size={12}/></span> : <Youtube size={15}/>}</span>
                 <span>{videoType === 'short' ? 'Short-form' : 'Long-form'}<small>{videoType === 'short' ? 'Instagram Reels · YouTube Shorts' : 'YouTube video'}</small></span>
+              </button>)}
+            </div>}
+            {hasChannelDashboard && expanded && activeFeatureId === feature.id && <div className="nav-subnav video-manager-channel-nav" aria-label="Request status channels">
+              {SATVIC_CHANNELS.map(channel => <button
+                type="button"
+                className={`nav-subitem${selectedVideoManagerChannelId === channel.id ? ' active' : ''}`}
+                key={channel.id}
+                aria-pressed={selectedVideoManagerChannelId === channel.id}
+                onClick={() => {
+                  onVideoManagerChannelSelect?.(channel.id);
+                  onFeatureSelect?.(feature.id);
+                  setNavOpen(false);
+                }}
+              >
+                <ChannelLogo channelId={channel.id} className="nav-subitem-channel-logo"/>
+                <span>{channel.name}<small>{channel.handle}</small></span>
               </button>)}
             </div>}
           </div>;
