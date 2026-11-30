@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import ProductDashboardShell from '@/features/dashboard/client/ProductDashboardShell';
+import ChannelLogo from '@/features/products/ChannelLogo';
+import { getChannel, SATVIC_CHANNELS, type ChannelId } from '@/features/products/registry';
 import { VIDEO_MANAGER_LANGUAGES, type VideoManagerVideoType } from '@/features/video-manager/constants';
 import {
   ArrowDownToLine, ArrowRight, ArrowUpRight, Ban, Check, CheckCircle2, Clock3,
@@ -13,6 +15,7 @@ type RequestFilter = 'all' | RequestStatus;
 type SubmittedRequest = {
   id: string;
   project_name: string;
+  channel_id: ChannelId;
   video_type: VideoManagerVideoType;
   source_url: string;
   target_languages: string[];
@@ -33,6 +36,7 @@ function matchesRequestQuery(request: SubmittedRequest, query: string) {
   if (!normalizedQuery) return true;
   return [
     request.project_name,
+    getChannel(request.channel_id)?.name || request.channel_id,
     request.video_type === 'short' ? 'short-form instagram reels youtube shorts' : 'long-form youtube',
     request.source_url,
     request.status.replace('_', ' '),
@@ -50,6 +54,7 @@ export default function VideoManagerDashboard({
 }) {
   const [activeView, setActiveView] = useState('create-job');
   const [projectName, setProjectName] = useState('');
+  const [channelId, setChannelId] = useState<ChannelId>('satvic-movement');
   const [videoType, setVideoType] = useState<VideoManagerVideoType | null>(null);
   const [sourceUrl, setSourceUrl] = useState('');
   const [targetLanguages, setTargetLanguages] = useState<string[]>([]);
@@ -180,7 +185,7 @@ export default function VideoManagerDashboard({
       const response = await fetch('/api/video-manager/requests', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectName, videoType, sourceUrl, targetLanguages }),
+        body: JSON.stringify({ projectName, channelId, videoType, sourceUrl, targetLanguages }),
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Could not submit the video request.');
@@ -271,6 +276,23 @@ export default function VideoManagerDashboard({
               </label>
 
               <fieldset className="video-manager-choice-field">
+                <legend>YouTube channel <small>Select the channel this video belongs to</small></legend>
+                <div className="video-manager-channel-options">
+                  {SATVIC_CHANNELS.map(channel => <button
+                    className={`video-manager-channel-option${channelId === channel.id ? ' selected' : ''}`}
+                    type="button"
+                    key={channel.id}
+                    aria-pressed={channelId === channel.id}
+                    onClick={() => setChannelId(channel.id)}
+                  >
+                    <ChannelLogo channelId={channel.id}/>
+                    <span><b>{channel.name}</b><small>{channel.handle}</small></span>
+                    {channelId === channel.id && <Check size={16}/>}
+                  </button>)}
+                </div>
+              </fieldset>
+
+              <fieldset className="video-manager-choice-field">
                 <legend>Video format</legend>
                 <div className="video-manager-format-options">
                   <button type="button" className={`video-manager-format-option${videoType === 'short' ? ' selected' : ''}`} aria-pressed={videoType === 'short'} onClick={() => setVideoType('short')}>
@@ -348,7 +370,7 @@ export default function VideoManagerDashboard({
                       <td data-label="Name">
                         <div className="video-manager-request-name">
                           <span className={`video-manager-request-format ${request.video_type}`}>{request.video_type === 'short' ? <span className="video-platform-pair"><Instagram size={14}/><Youtube size={14}/></span> : <Youtube size={18}/>}<small>{request.video_type === 'short' ? 'SHORT' : 'LONG'}</small></span>
-                          <span><b>{request.project_name}</b><small>{request.video_type === 'short' ? 'Instagram Reels · YouTube Shorts' : 'YouTube video'}</small></span>
+                          <span><b>{request.project_name}</b><small className="video-manager-request-channel"><ChannelLogo channelId={request.channel_id}/>{getChannel(request.channel_id)?.name || request.channel_id}</small><small>{request.video_type === 'short' ? 'Instagram Reels · YouTube Shorts' : 'YouTube video'}</small></span>
                         </div>
                       </td>
                       <td data-label="Target languages"><div className="video-manager-request-languages">{request.target_languages.map(language => <span key={language}>{language}</span>)}</div></td>
@@ -377,7 +399,7 @@ export default function VideoManagerDashboard({
             <div className="spotlight-results" role="listbox" aria-label="Matching video requests">
               <div className="spotlight-section-label">{requestSearchQuery.trim() ? `${matchingRequests.length} MATCHING REQUESTS` : 'RECENT REQUESTS'}</div>
               {(requestSearchQuery.trim() ? matchingRequests : requests).slice(0, 8).map(request => <button type="button" key={request.id} className="spotlight-result" role="option" aria-selected="false" onClick={() => selectRequestSearchResult(request)}>
-                <span className="spotlight-folder-icon"><Languages size={16}/></span><span className="spotlight-result-copy"><b>{request.project_name}</b><small>{request.video_type === 'short' ? 'Short-form · Instagram Reels + YouTube Shorts' : 'Long-form · YouTube'} · {request.target_languages.join(', ')}</small></span><span className={`spotlight-status ${request.status.replace('_', '-')}`}>{request.status.replace('_', ' ')}</span><ArrowRight className="spotlight-result-arrow" size={16}/>
+                <span className="spotlight-folder-icon"><ChannelLogo channelId={request.channel_id}/></span><span className="spotlight-result-copy"><b>{request.project_name}</b><small>{getChannel(request.channel_id)?.name || request.channel_id} · {request.video_type === 'short' ? 'Short-form' : 'Long-form'} · {request.target_languages.join(', ')}</small></span><span className={`spotlight-status ${request.status.replace('_', '-')}`}>{request.status.replace('_', ' ')}</span><ArrowRight className="spotlight-result-arrow" size={16}/>
               </button>)}
               {!(requestSearchQuery.trim() ? matchingRequests : requests).length && <div className="spotlight-empty"><Search size={19}/><b>{requests.length ? 'No matching requests' : 'No video requests yet'}</b><span>{requests.length ? 'Try another video name, language, or status.' : 'Create a dub job to see it here.'}</span></div>}
             </div>

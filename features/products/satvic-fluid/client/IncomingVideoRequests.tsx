@@ -2,12 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import { Clock3, ExternalLink, Instagram, LoaderCircle, RefreshCw, Youtube } from 'lucide-react';
+import ChannelLogo from '@/features/products/ChannelLogo';
+import { getChannel, type ChannelId } from '@/features/products/registry';
 
 export type IncomingVideoRequest = {
   id: string;
   submitter_name: string;
   submitter_email: string;
   project_name: string;
+  channel_id: ChannelId;
   video_type: 'short' | 'long';
   source_url: string;
   target_languages: string[];
@@ -121,7 +124,7 @@ export default function IncomingVideoRequests({ videoType, selectedDate, onReque
                       {request.video_type === 'short' ? <span className="video-platform-pair"><Instagram size={14}/><Youtube size={14}/></span> : <Youtube size={18}/>}
                       <small>{request.video_type === 'short' ? 'SHORT' : 'LONG'}</small>
                     </div>
-                    <div className="incoming-video-title-row"><h3>{request.project_name}</h3><span className={`incoming-video-status ${request.status}`}>{request.status.replace('_', ' ')}</span></div>
+                    <div className="incoming-video-title-row"><h3>{request.project_name}</h3><span className="incoming-video-channel"><ChannelLogo channelId={request.channel_id}/>{getChannel(request.channel_id)?.name || request.channel_id}</span><span className={`incoming-video-status ${request.status}`}>{request.status.replace('_', ' ')}</span></div>
                   </div>
                   <div className="incoming-video-actions">
                     <a className="incoming-video-link" href={request.source_url} target="_blank" rel="noopener noreferrer">Open source <ExternalLink size={15}/></a>

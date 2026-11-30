@@ -15,8 +15,9 @@ export default async function ProductDashboardPage({ params }: { params: Promise
   if (profile.role === 'Video Manager') redirect('/video-manager');
 
   const { productId } = await params;
+  if (productId === 'satvic-fluid') redirect('/dashboard/satvic-movement');
   const product = getProduct(productId);
-  if (!product) notFound();
+  if (!product?.channelId) notFound();
 
-  return <SatvicFluidDashboard initialAccountEmail={user.email ?? ''} initialAccountAvatar={getProfileAvatarId(user.user_metadata?.avatar_id)} initialAccountUserId={user.id} />;
+  return <SatvicFluidDashboard productId={product.channelId} initialAccountEmail={user.email ?? ''} initialAccountAvatar={getProfileAvatarId(user.user_metadata?.avatar_id)} initialAccountUserId={user.id} />;
 }

@@ -64,6 +64,7 @@ create table if not exists public.video_manager_requests (
   submitter_name text not null,
   submitter_email text not null,
   project_name text not null check (char_length(project_name) between 2 and 120),
+  channel_id text not null default 'satvic-movement' check (channel_id in ('satvic-movement', 'satvic-yoga', 'satvic-youth', 'satvic-food')),
   video_type text not null check (video_type in ('short', 'long')),
   source_url text not null check (source_url ~ '^https://'),
   target_languages text[] not null check (cardinality(target_languages) between 1 and 12),

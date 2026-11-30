@@ -31,6 +31,8 @@
 .incoming-video-title-group { display: flex; min-width: 0; flex: 1 1 240px; align-items: center; gap: 11px; }
 .incoming-video-title-row { display: flex; min-width: 0; flex: 1; align-items: center; flex-wrap: wrap; gap: 7px 9px; }
 .incoming-video-title-row h3 { overflow: hidden; min-width: 0; margin: 0; color: #393d37; font: 600 16px/1.35 "Matter"; text-overflow: ellipsis; }
+.incoming-video-channel { display: inline-flex; align-items: center; gap: 5px; color: #687368; font: 500 10px/1.3 "Matter"; }
+.incoming-video-channel .channel-logo { width: 18px; height: 18px; }
 .incoming-video-status { flex: none; padding: 5px 9px; border-radius: 999px; background: #fbf3e5; color: #946d35; font: 600 10px "Matter"; text-transform: capitalize; }
 .incoming-video-status.in_progress { background: #f1eff7; color: #76659d; }
 .incoming-video-status.completed { background: #edf5ef; color: #5a8869; }

@@ -58,7 +58,7 @@ export async function GET() {
         description: job.status === 'failed' ? `${job.project_name}: ${job.error_message || 'Open the project to review the issue.'}` : `${job.project_name} is ready. ${job.issue_count} finding${job.issue_count === 1 ? '' : 's'} to review.`,
         kind: 'Satvic Studio',
         createdAt: job.updated_at || job.created_at,
-        href: `/dashboard/satvic-fluid?qaRunId=${encodeURIComponent(runId)}`,
+        href: `/dashboard/satvic-movement?qaRunId=${encodeURIComponent(runId)}`,
       }];
     });
     const dismissed = new Set(record.dismissed);

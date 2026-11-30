@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { signOut } from '@/features/auth/server/actions';
 import { getProduct, products, type ProductDefinition, type ProductFeature, type ProductId } from '@/features/products/registry';
+import ChannelLogo from '@/features/products/ChannelLogo';
 import { getProfileAvatarSrc } from '@/features/auth/profile-avatar';
 import PendingSubmitButton from '@/features/auth/components/PendingSubmitButton';
 import { startNavigationLoading } from '@/features/navigation/NavigationLoading';
@@ -21,6 +22,7 @@ const featureIcons: Record<ProductFeature['icon'], LucideIcon> = {
 const productIcons: Record<ProductDefinition['icon'], LucideIcon> = {
   audio: AudioLines,
   video: Video,
+  channel: Youtube,
 };
 
 type ProductDashboardShellProps = {
@@ -59,7 +61,6 @@ export default function ProductDashboardShell({
   const searchParams = useSearchParams();
   const product = getProduct(productId)!;
   const isVideoManager = productId === 'video-manager';
-  const ProductIcon = productIcons[product.icon];
   const [navOpen, setNavOpen] = useState(false);
   const [productRailCollapsed, setProductRailCollapsed] = useState(false);
   const [featureRailCollapsed, setFeatureRailCollapsed] = useState(false);
@@ -117,7 +118,7 @@ export default function ProductDashboardShell({
   }, [dashboardMode]);
 
   useEffect(() => {
-    const requested = searchParams.get('feature') || (productId === 'satvic-fluid' && searchParams.has('qaRunId') ? 'start-review' : null);
+    const requested = searchParams.get('feature') || (productId === 'satvic-movement' && searchParams.has('qaRunId') ? 'start-review' : null);
     if (requested && product.groups.some(group => group.features.some(feature => feature.id === requested))) {
       setActiveFeatureId(requested);
       if (product.groups.some(group => group.features.some(feature => feature.id === requested && feature.videoTypes?.length))) {
@@ -199,7 +200,9 @@ export default function ProductDashboardShell({
   const workspaceName = isVideoManager
     ? 'Video Manager workspace'
     : accountName === 'Account' ? 'Satvic Studio Workspace' : `${accountName}'s Workspace`;
-  const visibleProducts = products.filter(item => item.id === productId);
+  const visibleProducts = isVideoManager
+    ? products.filter(item => item.id === 'video-manager')
+    : products.filter(item => item.channelId);
   const visibleNotifications = notifications;
   const confirmationPrompt = accountEmail.trim() || 'DELETE';
   const deleteAccountConfirmed = deleteAccountConfirmation.trim().toLowerCase() === confirmationPrompt.toLowerCase();
@@ -289,14 +292,14 @@ export default function ProductDashboardShell({
   }
 
   return (
-    <main className={`app-shell product-${productId}${productRailCollapsed ? ' product-rail-collapsed' : ''}${featureRailCollapsed ? ' feature-rail-collapsed' : ''}${hideFeatureNavigation ? ' dashboard-home-shell' : ''}`} data-theme={dashboardTheme} data-mode={dashboardMode}>
+    <main className={`app-shell product-${productId}${product.channelId ? ' product-satvic-fluid' : ''}${productRailCollapsed ? ' product-rail-collapsed' : ''}${featureRailCollapsed ? ' feature-rail-collapsed' : ''}${hideFeatureNavigation ? ' dashboard-home-shell' : ''}`} data-theme={dashboardTheme} data-mode={dashboardMode}>
       <nav className={`product-rail${productMenuOpen ? ' product-rail-expanded' : ''}`} aria-label="Satvic products">
         <button type="button" className="rail-workspace" aria-label="Open product menu" aria-haspopup="true" aria-expanded={productMenuOpen} title={isVideoManager ? 'Create Job' : 'Satvic Studio and tools'} onClick={() => { setProductMenuOpen(open => !open); setAccountMenuOpen(false); setNotificationOpen(false); }}>
           <span className="rail-workspace-mark"><img className="satvic-org-mark" src="https://satvicmovement.org/images/favicon.png" alt="" aria-hidden="true" /></span>
         </button>
         <div className="rail-product-list" aria-label="Products">
           {visibleProducts.map(item => <button key={item.id} type="button" aria-current={!hideFeatureNavigation && item.id === productId ? 'page' : undefined} className={`rail-product${!hideFeatureNavigation && item.id === productId ? ' active' : ''}`} onClick={() => navigateToProduct(item.href)} title={item.name}>
-            <span className="rail-product-icon">{(() => { const Icon = productIcons[item.icon]; return <Icon size={19} />; })()}</span>
+            <span className="rail-product-icon">{item.channelId ? <ChannelLogo channelId={item.channelId}/> : (() => { const Icon = productIcons[item.icon]; return <Icon size={19} />; })()}</span>
           </button>)}
         </div>
         <div className="rail-spacer" />
@@ -313,7 +316,7 @@ export default function ProductDashboardShell({
           </div>
           <div className="drawer-product-list" aria-label="Products">
             {visibleProducts.map(item => <button key={item.id} type="button" aria-current={!hideFeatureNavigation && item.id === productId ? 'page' : undefined} className={`drawer-product${!hideFeatureNavigation && item.id === productId ? ' active' : ''}`} onClick={() => navigateToProduct(item.href)}>
-              <span className="product-menu-icon">{(() => { const Icon = productIcons[item.icon]; return <Icon size={19} />; })()}</span><span><b>{item.name}</b><small>{item.description}</small></span>
+              <span className="product-menu-icon">{item.channelId ? <ChannelLogo channelId={item.channelId}/> : (() => { const Icon = productIcons[item.icon]; return <Icon size={19} />; })()}</span><span><b>{item.name}</b><small>{item.description}</small></span>
             </button>)}
           </div>
           <button type="button" className="drawer-account" aria-label="Open account menu" aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen(open => !open)}>

@@ -11,7 +11,7 @@ export default async function VideoManagerPage() {
   const { data: profile, error } = await supabase.from('profiles').select('role,full_name').eq('user_id', user.id).maybeSingle();
   if (error) redirect('/login?setup=profile-table');
   if (!profile) redirect('/onboarding');
-  if (profile.role !== 'Video Manager') redirect('/dashboard/satvic-fluid');
+  if (profile.role !== 'Video Manager') redirect('/dashboard/satvic-movement');
 
   return <VideoManagerDashboard
     accountEmail={user.email || ''}

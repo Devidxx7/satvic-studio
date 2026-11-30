@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import { uploadPresigned } from '@vercel/blob/client';
 import ProductDashboardShell from '@/features/dashboard/client/ProductDashboardShell';
+import type { ChannelId } from '@/features/products/registry';
 import IndiaCommunityMapCard, { languagesForIndiaState } from '@/features/dashboard/client/IndiaCommunityMapCard';
 import FeedbackCalendarCard from '@/features/dashboard/client/FeedbackCalendarCard';
 import IncomingVideoRequests, { type IncomingVideoProjectFolder, type IncomingVideoRequest } from '@/features/products/satvic-fluid/client/IncomingVideoRequests';
@@ -265,7 +266,7 @@ function readRemoteMediaDuration(url: string): Promise<number> {
   });
 }
 
-export default function SatvicFluidDashboard({ initialAccountEmail = '', initialAccountAvatar = 'sage', initialAccountUserId }: { initialAccountEmail?: string; initialAccountAvatar?: string; initialAccountUserId: string }) {
+export default function SatvicFluidDashboard({ productId, initialAccountEmail = '', initialAccountAvatar = 'sage', initialAccountUserId }: { productId: ChannelId; initialAccountEmail?: string; initialAccountAvatar?: string; initialAccountUserId: string }) {
   const router = useRouter();
   const [projects, setProjects] = useState(initialProjects);
   const [jobHistoryState, setJobHistoryState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -545,7 +546,7 @@ export default function SatvicFluidDashboard({ initialAccountEmail = '', initial
     setActiveWorkflow('start-review');
     setWorkflowDashboardOpen(true);
     setDetails(project);
-    router.replace('/dashboard/satvic-fluid', { scroll: false });
+    router.replace(`/dashboard/${productId}`, { scroll: false });
   }, [projects, router]);
 
   useEffect(() => {
@@ -1633,7 +1634,7 @@ export default function SatvicFluidDashboard({ initialAccountEmail = '', initial
 
   return (
     <ProductDashboardShell
-      productId="satvic-fluid"
+      productId={productId}
       accountEmail={accountEmail}
       accountAvatar={initialAccountAvatar}
       initialFeatureId="generate-sarvam"

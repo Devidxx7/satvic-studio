@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { VIDEO_MANAGER_LANGUAGES } from '@/features/video-manager/constants';
+import { isChannelId } from '@/features/products/registry';
 
 export const runtime = 'nodejs';
 
@@ -34,7 +35,7 @@ export async function GET() {
 
     const admin = createAdminClient();
     let query = admin.from('video_manager_requests')
-      .select('id,submitter_name,submitter_email,project_name,video_type,source_url,target_languages,status,created_at')
+      .select('id,submitter_name,submitter_email,project_name,channel_id,video_type,source_url,target_languages,status,created_at')
       .order('created_at', { ascending: false })
       .limit(100);
     if (account.profile.role === 'Video Manager') query = query.eq('user_id', account.user.id);
@@ -161,16 +162,21 @@ export async function POST(request: Request) {
 
     const body = await request.json().catch(() => null) as {
       projectName?: unknown;
+      channelId?: unknown;
       videoType?: unknown;
       sourceUrl?: unknown;
       targetLanguages?: unknown;
     } | null;
     const projectName = typeof body?.projectName === 'string' ? body.projectName.trim() : '';
+    const channelId = body?.channelId;
     const videoType = body?.videoType;
     const sourceUrlText = typeof body?.sourceUrl === 'string' ? body.sourceUrl.trim() : '';
     const selectedLanguages = body?.targetLanguages;
     if (projectName.length < 2 || projectName.length > 120) {
       return Response.json({ error: 'Enter a video title between 2 and 120 characters.' }, { status: 400 });
+    }
+    if (!isChannelId(channelId)) {
+      return Response.json({ error: 'Choose a valid YouTube channel.' }, { status: 400 });
     }
     if (videoType !== 'short' && videoType !== 'long') {
       return Response.json({ error: 'Choose Short-form or Long-form.' }, { status: 400 });
@@ -200,6 +206,7 @@ export async function POST(request: Request) {
       submitter_name: account.profile.full_name,
       submitter_email: account.user.email || '',
       project_name: projectName,
+      channel_id: channelId,
       video_type: videoType,
       source_url: sourceUrl,
       target_languages: languages,
