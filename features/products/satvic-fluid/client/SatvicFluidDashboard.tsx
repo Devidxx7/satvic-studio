@@ -32,6 +32,7 @@ type SpeakerProviderOutcome = { result: SpeakerProviderResult | null; error: str
 type SpeakerDetection = { gemini: SpeakerProviderOutcome; deepgram: SpeakerProviderOutcome };
 
 const initialProjects: Project[] = [];
+const ALL_VIDEOS_FOLDER_ID = '__all_videos__';
 const emptyFolderProgress: FolderProgress = { total: 0, dubbed: 0, qaReports: 0, inProgress: 0, needsReview: 0, failed: 0 };
 const exampleProject: Project = { title: 'Hindi–Marathi', source: 'Hindi', target: 'Marathi', status: 'Example', issues: 0, date: 'Shared demo', color: 'lilac', initials: 'HI', isExample: true };
 const issues: Issue[] = [];
@@ -654,7 +655,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
 
   const visibleProjects = useMemo(() => projects.filter((p) => {
     const matchQuery = `${p.title} ${p.target} ${p.source}`.toLowerCase().includes(query.toLowerCase());
-    const matchFolder = activeFolderId ? !p.isExample && p.folderId === activeFolderId : true;
+    const matchFolder = activeFolderId && activeFolderId !== ALL_VIDEOS_FOLDER_ID ? !p.isExample && p.folderId === activeFolderId : true;
     const matchMapState = !selectedMapState || languagesForIndiaState(selectedMapState).includes(p.target);
     return matchQuery && matchFolder && matchMapState;
   }), [projects, query, activeFolderId, selectedMapState]);
@@ -691,7 +692,9 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     return () => cleanups.forEach(cleanup => cleanup());
   }, [visibleProjects]);
 
-  const folderProjects = activeFolderId ? projects.filter(project => project.folderId === activeFolderId && !project.isExample) : projects.filter(project => !project.isExample);
+  const folderProjects = activeFolderId && activeFolderId !== ALL_VIDEOS_FOLDER_ID
+    ? projects.filter(project => project.folderId === activeFolderId && !project.isExample)
+    : projects.filter(project => !project.isExample);
   const folderProgress = useMemo(() => {
     const progressByFolder = new Map<string, FolderProgress>();
     for (const project of projects) {
@@ -707,7 +710,9 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     }
     return progressByFolder;
   }, [projects]);
-  const activeFolder = folders.find(folder => folder.id === activeFolderId) || null;
+  const activeFolder: ProjectFolder | null = activeFolderId === ALL_VIDEOS_FOLDER_ID
+    ? { id: ALL_VIDEOS_FOLDER_ID, name: 'All videos', channel_id: productId, created_at: '', video_type: null, is_shared: false, is_owner: false }
+    : folders.find(folder => folder.id === activeFolderId) || null;
   const activeFormatRequests = useMemo(() => incomingRequests.filter(request =>
     request.video_type === selectedVideoType && request.status !== 'completed' && request.status !== 'cancelled',
   ), [incomingRequests, selectedVideoType]);
@@ -721,7 +726,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
   const taskMonthLabel = visibleTaskMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   const taskMonthFirstWeekday = new Date(visibleTaskMonth.getFullYear(), visibleTaskMonth.getMonth(), 1).getDay();
   const taskMonthDays = new Date(visibleTaskMonth.getFullYear(), visibleTaskMonth.getMonth() + 1, 0).getDate();
-  const readOnlyContext = Boolean((activeFolder && !activeFolder.is_owner) || details?.readOnly || projects.find(project => project.jobId === projectMenuId)?.readOnly);
+  const readOnlyContext = Boolean((activeFolder && activeFolder.id !== ALL_VIDEOS_FOLDER_ID && !activeFolder.is_owner) || details?.readOnly || projects.find(project => project.jobId === projectMenuId)?.readOnly);
   useEffect(() => {
     document.body.classList.toggle('shared-folder-readonly', readOnlyContext);
     return () => document.body.classList.remove('shared-folder-readonly');
@@ -952,6 +957,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
   }
 
   function openCostEstimator(folderId: string | null, triggerElement?: HTMLElement | null) {
+    if (folderId === ALL_VIDEOS_FOLDER_ID) folderId = null;
     const trigger = (triggerElement || costEstimateButtonRef.current)?.getBoundingClientRect();
     const panelWidth = Math.min(790, window.innerWidth - 40);
     const panelHeight = Math.min(620, window.innerHeight - 40);
@@ -1762,7 +1768,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
             </section>
           </section>}
           {!costEstimatePage && workflowDashboardOpen && <section className="welcome-row">
-            <div><h1>{activeFolderId ? activeFolder?.name : isSarvamWorkflow ? 'Create a dub in your target language, then review it' : 'Review your existing dub against its original'}</h1>{activeFolderId && <p className="welcome-subtitle">Dub videos and QA findings saved in this project.</p>}</div>
+            <div><h1>{activeFolderId ? activeFolder?.name : isSarvamWorkflow ? 'Create a dub in your target language, then review it' : 'Review your existing dub against its original'}</h1>{activeFolderId && <p className="welcome-subtitle">{activeFolderId === ALL_VIDEOS_FOLDER_ID ? 'Review and recover videos across your workspace.' : 'Dub videos and QA findings saved in this project.'}</p>}</div>
             <div className="welcome-actions">
               {activeFolderId && <>
                 <button type="button" className="folder-back-button" onClick={()=>{setActiveFolderId(null);setActiveTab('All projects')}}><ArrowLeft size={15}/> Back to projects</button>
@@ -1811,9 +1817,12 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         </section>
       </section>}
 
-      {!costEstimatePage && workflowDashboardOpen && activeFolderId && <section className="folder-overview-grid" aria-label="Project overview"><IndiaCommunityMapCard projects={folderProjects} compact selectedState={selectedMapState} onStateSelect={setSelectedMapState}/><FeedbackCalendarCard channelId={productId} folderId={activeFolderId} formUrl={activeFolder?.feedback_form_url} sheetUrl={activeFolder?.feedback_sheet_url} readOnly={!activeFolder?.is_owner} onSaveFormLinks={activeFolder?.is_owner ? saveFolderFeedbackLinks : undefined}/></section>}
+      {!costEstimatePage && workflowDashboardOpen && activeFolderId && activeFolderId !== ALL_VIDEOS_FOLDER_ID && <section className="folder-overview-grid" aria-label="Project overview"><IndiaCommunityMapCard projects={folderProjects} compact selectedState={selectedMapState} onStateSelect={setSelectedMapState}/><FeedbackCalendarCard channelId={productId} folderId={activeFolderId} formUrl={activeFolder?.feedback_form_url} sheetUrl={activeFolder?.feedback_sheet_url} readOnly={!activeFolder?.is_owner} onSaveFormLinks={activeFolder?.is_owner ? saveFolderFeedbackLinks : undefined}/></section>}
 
       {!costEstimatePage && !activeFolderId && !reportPage && <section className="folder-library panel" aria-label="Project folders">
+        <button type="button" className="folder-back-button" onClick={() => { setQuery(''); setSelectedMapState(null); setWorkflowDashboardOpen(true); setActiveFolderId(ALL_VIDEOS_FOLDER_ID); setActiveTab('All projects'); }}>
+          <FolderOpen size={15}/> All videos
+        </button>
         <div className="panel-heading"><div><div className="section-kicker">YOUR WORKSPACE</div><h3>Project folders <span className="heading-count">{folderLibraryFolders.length}</span></h3></div><div className="project-tools">
           <button ref={searchTriggerRef} type="button" className="search-box search-trigger" onClick={()=>{setQuery("");openSpotlight()}} aria-haspopup="dialog" aria-expanded={searchOpen}><Search size={15}/><span>Search projects</span><kbd>⌘ K</kbd></button><button type="button" className="text-action" onClick={()=>{setFolderError("");setFolderName("");setFolderVideoType(selectedVideoType);setFolderDialogOpen(true)}}><FolderPlus size={14}/> New folder</button></div></div>
         {foldersLoading ? <div className="folder-library-empty">Loading project folders…</div> : <div className={`folder-library-grid ${workflowDashboardOpen ? 'workspace-view' : 'overview-view'}`}>
