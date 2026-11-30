@@ -23,7 +23,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ run
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return Response.json({ error: 'Sign in before retrying QA.' }, { status: 401 });
     const byId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(runId);
-    const lookup = supabase.from('qa_jobs').select('id,run_id,channel_id,project_name,original_name,source_language,target_language,original_blob_url,original_b2_key,dubbed_blob_url,report_blob_url,status,error_message,updated_at').eq('user_id', user.id).eq('channel_id', channelId);
+    const lookup = supabase.from('qa_jobs').select('id,run_id,channel_id,folder_id,project_name,original_name,source_language,target_language,original_blob_url,original_b2_key,dubbed_blob_url,report_blob_url,status,error_message,updated_at').eq('user_id', user.id).eq('channel_id', channelId);
     const { data: job, error: lookupError } = byId ? await lookup.eq('id', runId).maybeSingle() : await lookup.eq('run_id', runId).maybeSingle();
     if (lookupError) throw lookupError;
     if (!job) return Response.json({ error: 'This project was not found in your account.' }, { status: 404 });
@@ -111,6 +111,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ run
 
     const input = {
       channelId,
+      folderId: job.folder_id,
       originalBlobUrl,
       dubbedBlobUrl,
       originalName: job.original_name || `${job.project_name}.mp4`,

@@ -569,6 +569,18 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
   }, [productId]);
 
   useEffect(() => {
+    const folderId = new URLSearchParams(window.location.search).get('folderId');
+    if (!folderId || foldersLoading) return;
+    const folder = folders.find(item => item.id === folderId);
+    if (!folder) return;
+    setSelectedVideoType(folder.video_type || 'short');
+    setWorkflowDashboardOpen(true);
+    setActiveFolderId(folder.id);
+    setActiveTab('All projects');
+    router.replace(`/dashboard/${productId}`, { scroll: false });
+  }, [folders, foldersLoading, productId, router]);
+
+  useEffect(() => {
     const runId = new URLSearchParams(window.location.search).get('qaRunId');
     if (!runId) return;
     const project = projects.find(item => item.jobId === runId);

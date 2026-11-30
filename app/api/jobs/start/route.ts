@@ -44,7 +44,7 @@ export async function POST(request: Request) {
     if (insertError || !job) throw insertError || new Error('Could not save this job to your history.');
     let run;
     try {
-      run = await start(generateAndReview, [{ originalBlobUrl, originalName, sourceLanguage, targetLanguage, numSpeakers, projectName, channelId, dbJobId: job.id, userId: user.id, notificationEmail: user.email || '' }]);
+      run = await start(generateAndReview, [{ originalBlobUrl, originalName, sourceLanguage, targetLanguage, numSpeakers, projectName, channelId, folderId, dbJobId: job.id, userId: user.id, notificationEmail: user.email || '' }]);
     } catch (error) {
       await supabase.from('qa_jobs').update({ status: 'failed', error_message: error instanceof Error ? error.message : 'Could not start workflow.' }).eq('id', job.id).eq('channel_id', channelId);
       throw error;

@@ -8,6 +8,7 @@ import type { ChannelId } from '../features/products/registry';
 
 type JobInput = {
   channelId: ChannelId;
+  folderId?: string | null;
   originalBlobUrl: string;
   originalName: string;
   sourceLanguage: string;
@@ -61,6 +62,8 @@ async function readResponse(response: Response): Promise<{ body: Json | null; te
 
 async function sendJobEmail(input: JobInput, outcome: 'started' | 'completed' | 'failed', detail: string) {
   'use step';
+  const studioUrl = new URL(`/dashboard/${input.channelId}`, appBaseUrl());
+  if (input.folderId) studioUrl.searchParams.set('folderId', input.folderId);
   return sendGmailJobEmail({
     to: input.notificationEmail,
     outcome,
@@ -68,7 +71,7 @@ async function sendJobEmail(input: JobInput, outcome: 'started' | 'completed' | 
     sourceLanguage: input.sourceLanguage,
     targetLanguage: input.targetLanguage,
     detail,
-    appUrl: appBaseUrl(),
+    appUrl: studioUrl.toString(),
   });
 }
 
