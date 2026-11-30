@@ -82,6 +82,7 @@ create table if not exists public.qa_jobs (
   user_id uuid not null references auth.users(id) on delete cascade,
   channel_id text not null default 'satvic-movement' check (channel_id in ('satvic-movement', 'satvic-yoga', 'satvic-youth', 'satvic-food')),
   run_id text unique,
+  sarvam_job_id text,
   project_name text not null,
   original_name text not null,
   source_language text not null,

@@ -248,6 +248,7 @@ export async function generateAndReview(input: GeneratedJobInput) {
     const { jobId } = await startSarvam(input);
     await updateHistory(input, { workflow_stage: 'dubbing' });
     logPhase('sarvam-upload-and-start');
+    await updateHistory(input, { sarvam_job_id: jobId });
     const deadline = Date.now() + 12 * 60 * 60 * 1000;
     let pollCount = 0;
     let current = { ready: false, progress: 0, step: 'Sarvam is creating the dub' } as Awaited<ReturnType<typeof checkSarvam>>;
