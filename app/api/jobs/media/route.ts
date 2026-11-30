@@ -1,11 +1,13 @@
 import { get } from '@vercel/blob';
 import { createClient } from '../../../../lib/supabase/server';
 import { channelIdFromUrl } from '../../../../lib/products/channel-scope';
+import { logMediaDelivery } from '../../../../lib/observability/resource-events';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
+  const requestStartedAt = Date.now();
   const params = new URL(request.url).searchParams;
   const channelId = channelIdFromUrl(new URL(request.url));
   if (!channelId) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
@@ -40,8 +42,23 @@ export async function GET(request: Request) {
       if (value) headers.set(name, value);
     }
     const isPartial = Boolean(range && result.headers.get('content-range'));
-    return new Response(result.stream, { status: isPartial ? 206 : 200, headers });
+    const status = isPartial ? 206 : 200;
+    logMediaDelivery({
+      storage: 'vercel_blob',
+      status,
+      responseBytes: Number(headers.get('content-length')) || 0,
+      rangeRequested: Boolean(range),
+      timeToFirstByteMs: Date.now() - requestStartedAt,
+    });
+    return new Response(result.stream, { status, headers });
   } catch {
+    logMediaDelivery({
+      storage: 'vercel_blob',
+      status: 502,
+      responseBytes: 0,
+      rangeRequested: Boolean(request.headers.get('range')),
+      timeToFirstByteMs: Date.now() - requestStartedAt,
+    });
     return Response.json({ error: 'Could not read this private media file.' }, { status: 502 });
   }
 }

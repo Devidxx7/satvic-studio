@@ -1089,11 +1089,13 @@ export async function POST(request: Request) {
       semanticReviewEngine: process.env.GEMINI_API_KEY ? `${[...transcriptModelsUsed].join(', ') || process.env.GEMINI_TRANSCRIPT_REVIEW_MODEL || process.env.GEMINI_MODEL || 'gemini-3.8-flash'} transcript review` : null,
       disclaimer: 'The AI listens to both audio tracks and reports suspected issues with time ranges. Treat these as review findings, not a guarantee: speech recognition and audio models can miss mistakes or infer words incorrectly.',
     };
+    let reportBlobUrl = '';
     if (historyJobId && historySupabase) {
       report.originalVideoUrl = historyOriginalUrl;
       report.dubbedVideoUrl = historyDubbedUrl;
       if (!historyChannelId) throw new Error('The saved project has no channel assignment.');
       const stored = await put(channelJobPath(historyUserId, historyChannelId, `${crypto.randomUUID()}-qa-report.json`), JSON.stringify(report), { access: 'private', contentType: 'application/json', addRandomSuffix: true });
+      reportBlobUrl = stored.url;
       const reviewWarning = report.reviewComplete ? null : `QA review incomplete: ${transcriptCrossCheckError || reviewCoverageWarnings.join(' ') || 'The transcript cross-check or timing coverage did not complete.'}`;
       await historySupabase.from('qa_jobs').update({ report_blob_url: stored.url, status: 'completed', workflow_stage: 'completed', voice_review_completed: checkpoint.audioReviewComplete === true, transcript_review_completed: transcriptCrossCheckAvailable, issue_count: combinedFindings.length, error_message: reviewWarning, updated_at: new Date().toISOString() }).eq('id', historyJobId).eq('channel_id', historyChannelId);
       if (checkpointUrl) {
@@ -1109,7 +1111,9 @@ export async function POST(request: Request) {
         appUrl: appUrl(),
       });
     }
-    return NextResponse.json(report);
+    const responseHeaders = new Headers();
+    if (historyJobId) responseHeaders.set('x-satvic-report-blob-url', reportBlobUrl);
+    return NextResponse.json(report, { headers: responseHeaders });
   } catch (error) {
     console.info(`[api/analyze] stage=${stage} failedAfterMs=${Date.now() - stageStartedAt}`);
     const message = error instanceof Error ? error.message : providerError(error as Json);

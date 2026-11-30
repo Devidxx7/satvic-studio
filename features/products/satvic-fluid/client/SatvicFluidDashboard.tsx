@@ -289,6 +289,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
   const projectsRef = useRef(projects);
   const jobHistoryLoaded = useRef(false);
   const jobsRefreshInFlight = useRef(false);
+  const activeDetailJobId = useRef<string | null>(null);
   const [folders, setFolders] = useState<ProjectFolder[]>([]);
   const [foldersLoading, setFoldersLoading] = useState(true);
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
@@ -489,6 +490,10 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
   }, [projects]);
 
   useEffect(() => {
+    activeDetailJobId.current = details?.jobId ?? null;
+  }, [details?.jobId]);
+
+  useEffect(() => {
     jobHistoryLoaded.current = false;
     jobsRefreshInFlight.current = false;
     setProjects(productId === 'satvic-movement' ? [exampleProject] : []);
@@ -515,7 +520,8 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         if (!active) return;
         setAccountEmail(body.userEmail || '');
         const jobs = (body.jobs || []) as Array<{ id: string; run_id: string | null; sarvam_job_id?: string | null; project_name: string; source_language: string; target_language: string; video_type?: VideoFormType | null; folder_id?: string | null; original_video_url?: string | null; dubbed_available?: boolean; created_at: string; updated_at?: string; status: string; workflow_mode?: 'sarvam' | 'review' | null; workflow_stage?: WorkflowProgressStage | null; voice_review_completed?: boolean; transcript_review_completed?: boolean; issue_count?: number; error_message?: string | null; read_only?: boolean }>;
-        const updates = await Promise.all(jobs.filter(job => ['running', 'queued'].includes(job.status)).map(async job => {
+        const updates = await Promise.all(jobs.filter(job => ['running', 'queued'].includes(job.status)
+          && (job.run_id || job.id) !== activeDetailJobId.current).map(async job => {
           const response = await fetch(withChannelId(`/api/jobs/${encodeURIComponent(job.run_id || job.id)}`, productId), { cache: 'no-store' });
           const body = await response.json().catch(() => ({}));
           if (!response.ok) return job;

@@ -2,11 +2,13 @@ import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { createClient } from '../../../../../../lib/supabase/server';
 import { getB2Client, getB2Config } from '../../../../../../lib/b2/client';
 import { channelIdFromUrl } from '../../../../../../lib/products/channel-scope';
+import { logMediaDelivery } from '../../../../../../lib/observability/resource-events';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
 
 export async function GET(request: Request, { params }: { params: Promise<{ runId: string }> }) {
+  const requestStartedAt = Date.now();
   try {
     const { runId } = await params;
     const requestUrl = new URL(request.url);
@@ -31,9 +33,24 @@ export async function GET(request: Request, { params }: { params: Promise<{ runI
     const headers = new Headers({ 'content-type': media.ContentType || 'video/mp4', 'cache-control': 'private, max-age=60', 'x-content-type-options': 'nosniff', 'accept-ranges': 'bytes' });
     if (media.ContentLength !== undefined) headers.set('content-length', String(media.ContentLength));
     if (media.ContentRange) headers.set('content-range', media.ContentRange);
-    return new Response(media.Body.transformToWebStream(), { status: range ? 206 : 200, headers });
+    const status = range ? 206 : 200;
+    logMediaDelivery({
+      storage: 'backblaze_b2',
+      status,
+      responseBytes: media.ContentLength || 0,
+      rangeRequested: Boolean(range),
+      timeToFirstByteMs: Date.now() - requestStartedAt,
+    });
+    return new Response(media.Body.transformToWebStream(), { status, headers });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Could not stream media from Backblaze B2.';
+    logMediaDelivery({
+      storage: 'backblaze_b2',
+      status: 502,
+      responseBytes: 0,
+      rangeRequested: Boolean(request.headers.get('range')),
+      timeToFirstByteMs: Date.now() - requestStartedAt,
+    });
     console.error(`[api/jobs/b2/media] ${message}`);
     return Response.json({ error: message }, { status: 502 });
   }

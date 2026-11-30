@@ -8,6 +8,7 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 const PREFIXES = ['satvic-users/', 'satvic-jobs/'] as const;
+const BLOB_LIST_PREFIX = 'satvic-';
 const DEFAULT_LIMIT = 1024 * 1024 * 1024;
 const RESERVE = 50 * 1024 * 1024;
 const MIN_CLEANUP_AGE_MS = 10 * 60 * 1000;
@@ -24,17 +25,19 @@ async function inspectStorage(userId: string, channelId: ChannelId) {
     if (job.dubbed_blob_url) activeUrls.add(job.dubbed_blob_url);
   }
   const blobs: BlobItem[] = [];
-  for (const prefix of PREFIXES) {
-    let cursor: string | undefined;
-    let hasMore = true;
-    while (hasMore) {
-      const page = await list({ prefix, limit: 1000, cursor });
-      blobs.push(...page.blobs.map(blob => ({ url: blob.url, pathname: blob.pathname, size: blob.size, uploadedAt: blob.uploadedAt })));
-      hasMore = page.hasMore;
-      cursor = page.cursor;
-    }
+  let cursor: string | undefined;
+  let hasMore = true;
+  let listPages = 0;
+  while (hasMore) {
+    const page = await list({ prefix: BLOB_LIST_PREFIX, limit: 1000, cursor });
+    listPages += 1;
+    blobs.push(...page.blobs
+      .filter(blob => PREFIXES.some(prefix => blob.pathname.startsWith(prefix)))
+      .map(blob => ({ url: blob.url, pathname: blob.pathname, size: blob.size, uploadedAt: blob.uploadedAt })));
+    hasMore = page.hasMore;
+    cursor = page.cursor;
   }
-  return { blobs, activeUrls };
+  return { blobs, activeUrls, listPages };
 }
 
 async function checkGemini() {
@@ -114,7 +117,7 @@ export async function POST(request: Request) {
     const requiredBytes = (mode === 'sarvam' ? originalBytes * 2 : originalBytes + dubbedBytes) + RESERVE;
     const configuredLimit = Number(process.env.BLOB_STORAGE_LIMIT_BYTES);
     const limitBytes = Number.isFinite(configuredLimit) && configuredLimit > 0 ? configuredLimit : DEFAULT_LIMIT;
-    const { blobs, activeUrls } = await inspectStorage(user.id, channelId);
+    const { blobs, activeUrls, listPages } = await inspectStorage(user.id, channelId);
     const totalBytes = blobs.reduce((sum, blob) => sum + blob.size, 0);
     const freeBytes = Math.max(0, limitBytes - totalBytes);
     const channelPrefixes = [channelJobPrefix(user.id, channelId), legacyMainJobPrefix(user.id, channelId)].filter((prefix): prefix is string => Boolean(prefix));
@@ -140,6 +143,13 @@ export async function POST(request: Request) {
         cleanedBytes = cleanup.reduce((sum, blob) => sum + blob.size, 0);
       }
     }
+    console.info(JSON.stringify({
+      event: 'blob_preflight',
+      action,
+      listPages,
+      scannedBlobs: blobs.length,
+      deleteCalls: Math.ceil(cleanup.length / 100),
+    }));
     const remainingBytes = Math.max(0, freeBytes + cleanedBytes);
     if (remainingBytes < requiredBytes && (action === 'prepare' || freeBytes + reclaimable < requiredBytes)) {
       return Response.json({

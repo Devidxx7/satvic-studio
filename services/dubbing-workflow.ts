@@ -207,11 +207,13 @@ async function runQaAttempt(input: JobInput, dubbedBlobUrl: string, dubbedSubtit
   if (!body) {
     return { jobError: `QA returned HTTP ${response.status}, but the response was not JSON (${response.headers.get('content-type') || 'unknown content type'}): ${text.trim().slice(0, 1200) || 'empty response'}`, dubbedBlobUrl };
   }
-  const report = { ...body, generatedBySarvam: true, originalVideoUrl: input.originalBlobUrl, dubbedVideoUrl: dubbedBlobUrl };
-  const storedReport = await put(channelJobPath(input.userId, input.channelId, `${crypto.randomUUID()}-qa-report.json`), JSON.stringify(report), { access: 'private', contentType: 'application/json', addRandomSuffix: true });
+  const reportBlobUrl = response.headers.get('x-satvic-report-blob-url');
+  if (!reportBlobUrl || !/^https:\/\/.+\.blob\.vercel-storage\.com\//.test(reportBlobUrl)) {
+    return { jobError: 'The QA API did not return a valid saved report URL.', dubbedBlobUrl };
+  }
   const reviewComplete = body.reviewComplete === true;
   const reviewWarning = reviewComplete ? null : body.transcriptCrossCheckError || (Array.isArray(body.reviewCoverageWarnings) ? body.reviewCoverageWarnings.join(' ') : '') || 'The transcript cross-check or timing coverage did not complete.';
-  return { reportBlobUrl: storedReport.url, dubbedBlobUrl, issueCount: Array.isArray(body.findings) ? body.findings.length : 0, reviewComplete, voiceReviewComplete: body.audioReviewCompleted === true, transcriptReviewComplete: body.transcriptCrossCheckAvailable === true, reviewWarning };
+  return { reportBlobUrl, dubbedBlobUrl, issueCount: Array.isArray(body.findings) ? body.findings.length : 0, reviewComplete, voiceReviewComplete: body.audioReviewCompleted === true, transcriptReviewComplete: body.transcriptCrossCheckAvailable === true, reviewWarning };
 }
 
 async function runQa(input: JobInput, dubbedBlobUrl: string, dubbedSubtitleSrt: string | null, reviewRunId?: string) {
@@ -236,8 +238,14 @@ export async function generateAndReview(input: GeneratedJobInput) {
   const workflowStartedAt = Date.now();
   let phaseStartedAt = workflowStartedAt;
   let savedDubbedBlobUrl: string | null = null;
-  const logPhase = (phase: string) => {
-    console.info(`[dubbing-workflow] job=${input.dbJobId} phase=${phase} durationMs=${Date.now() - phaseStartedAt}`);
+  const logPhase = (phase: string, metrics: Record<string, number> = {}) => {
+    console.info(JSON.stringify({
+      event: 'dubbing_workflow_phase',
+      jobId: input.dbJobId,
+      phase,
+      durationMs: Date.now() - phaseStartedAt,
+      ...metrics,
+    }));
     phaseStartedAt = Date.now();
   };
   await updateHistory(input, { status: 'running', workflow_stage: 'uploaded' });
@@ -256,13 +264,13 @@ export async function generateAndReview(input: GeneratedJobInput) {
     let pollCount = 0;
     let current = { ready: false, progress: 0, step: 'Sarvam is creating the dub' } as Awaited<ReturnType<typeof checkSarvam>>;
     while (Date.now() < deadline) {
-      await sleep(pollCount < 6 ? '5s' : '10s');
+      await sleep(pollCount < 6 ? '5s' : '30s');
       current = await checkSarvam(jobId);
       pollCount += 1;
       if (current.ready && current.downloadUrl) break;
     }
     if (!current.ready || !current.downloadUrl) throw new Error('Sarvam has not finished the dubbing export within 12 hours.');
-    logPhase('sarvam-dub-and-export');
+    logPhase('sarvam-dub-and-export', { statusChecks: pollCount });
     const [dubbedBlobUrl, dubbedSubtitleSrt] = await Promise.all([
       saveDub(current.downloadUrl, input.userId, input.channelId, input.dbJobId),
       downloadSubtitle('subtitleDownloadUrl' in current ? current.subtitleDownloadUrl || null : null),

@@ -7,6 +7,7 @@ export const maxDuration = 60;
 const RETENTION_MS = 24 * 60 * 60 * 1000;
 const BATCH_SIZE = 100;
 const BLOB_PREFIXES = ['satvic-users/', 'satvic-jobs/'] as const;
+const BLOB_LIST_PREFIX = 'satvic-';
 
 function isAuthorized(request: Request) {
   const secret = process.env.CRON_SECRET?.trim();
@@ -36,26 +37,36 @@ export async function GET(request: Request) {
 
     const cutoff = Date.now() - RETENTION_MS;
     const expiredUrls: string[] = [];
-    for (const prefix of BLOB_PREFIXES) {
-      let cursor: string | undefined;
-      let hasMore = true;
-      while (hasMore) {
-        const page = await list({ prefix, limit: 1000, cursor });
-        for (const blob of page.blobs) {
-          // Reports are small and remain available in job history after video cleanup.
-          if (/qa-report.*\.json$/i.test(blob.pathname)) continue;
-          if (activeMedia.has(blob.url)) continue;
-          if (new Date(blob.uploadedAt).getTime() < cutoff) expiredUrls.push(blob.url);
-        }
-        hasMore = page.hasMore;
-        cursor = page.cursor;
+    let cursor: string | undefined;
+    let hasMore = true;
+    let listPages = 0;
+    let scannedBlobs = 0;
+    while (hasMore) {
+      const page = await list({ prefix: BLOB_LIST_PREFIX, limit: 1000, cursor });
+      listPages += 1;
+      scannedBlobs += page.blobs.length;
+      for (const blob of page.blobs) {
+        if (!BLOB_PREFIXES.some(prefix => blob.pathname.startsWith(prefix))) continue;
+        // Reports are small and remain available in job history after video cleanup.
+        if (/qa-report.*\.json$/i.test(blob.pathname)) continue;
+        if (activeMedia.has(blob.url)) continue;
+        if (new Date(blob.uploadedAt).getTime() < cutoff) expiredUrls.push(blob.url);
       }
+      hasMore = page.hasMore;
+      cursor = page.cursor;
     }
 
     for (let index = 0; index < expiredUrls.length; index += BATCH_SIZE) {
       await del(expiredUrls.slice(index, index + BATCH_SIZE));
     }
 
+    console.info(JSON.stringify({
+      event: 'blob_cleanup',
+      listPages,
+      scannedBlobs,
+      deleteCalls: Math.ceil(expiredUrls.length / BATCH_SIZE),
+      deletedMediaFiles: expiredUrls.length,
+    }));
     return Response.json({
       deletedMediaFiles: expiredUrls.length,
       retainedActiveMediaFiles: activeMedia.size,
