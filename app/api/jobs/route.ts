@@ -3,6 +3,14 @@ import { channelIdFromUrl } from '../../../lib/products/channel-scope';
 
 export const runtime = 'nodejs';
 
+function isMissingSarvamJobIdColumn(error: unknown) {
+  if (!error || typeof error !== 'object') return false;
+  const value = error as { code?: unknown; message?: unknown };
+  return value.code === '42703'
+    || value.code === 'PGRST204'
+    || (typeof value.message === 'string' && /sarvam_job_id.*(does not exist|schema cache)|column .*sarvam_job_id/i.test(value.message));
+}
+
 export async function GET(request: Request) {
   try {
     const channelId = channelIdFromUrl(new URL(request.url));
@@ -11,19 +19,33 @@ export async function GET(request: Request) {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return Response.json({ error: 'Sign in to view your project history.' }, { status: 401 });
     const jobFields = 'id, user_id, channel_id, run_id, sarvam_job_id, project_name, original_name, source_language, target_language, video_type, status, workflow_mode, workflow_stage, voice_review_completed, transcript_review_completed, issue_count, error_message, folder_id, original_blob_url, original_b2_key, dubbed_blob_url, created_at, updated_at';
-    const [ownedResult, sharedFoldersResult] = await Promise.all([
-      supabase.from('qa_jobs').select(jobFields).eq('user_id', user.id).eq('channel_id', channelId).order('created_at', { ascending: false }).limit(100),
+    const legacyJobFields = 'id, user_id, channel_id, run_id, project_name, original_name, source_language, target_language, video_type, status, workflow_mode, workflow_stage, voice_review_completed, transcript_review_completed, issue_count, error_message, folder_id, original_blob_url, original_b2_key, dubbed_blob_url, created_at, updated_at';
+    const [sharedFoldersResult, initialOwnedResult] = await Promise.all([
       supabase.from('qa_folders').select('id').eq('is_shared', true).eq('channel_id', channelId).neq('user_id', user.id),
+      supabase.from('qa_jobs').select(jobFields).eq('user_id', user.id).eq('channel_id', channelId).order('created_at', { ascending: false }).limit(100),
     ]);
-    if (ownedResult.error) throw ownedResult.error;
     if (sharedFoldersResult.error) throw sharedFoldersResult.error;
+    let activeJobFields = jobFields;
+    let ownedJobs: Record<string, any>[] = [];
+    if (initialOwnedResult.error && isMissingSarvamJobIdColumn(initialOwnedResult.error)) {
+      console.warn('[api/jobs] sarvam_job_id is not available yet; loading history without Studio links until the database migration is applied.');
+      activeJobFields = legacyJobFields;
+      const fallbackResult = await supabase.from('qa_jobs').select(legacyJobFields).eq('user_id', user.id).eq('channel_id', channelId).order('created_at', { ascending: false }).limit(100);
+      if (fallbackResult.error) throw fallbackResult.error;
+      ownedJobs = fallbackResult.data || [];
+    } else if (initialOwnedResult.error) {
+      throw initialOwnedResult.error;
+    } else {
+      ownedJobs = initialOwnedResult.data || [];
+    }
     const sharedFolderIds = (sharedFoldersResult.data || []).map(folder => folder.id);
-    const sharedJobsResult = sharedFolderIds.length
-      ? await supabase.from('qa_jobs').select(jobFields).in('folder_id', sharedFolderIds).eq('channel_id', channelId).neq('user_id', user.id).order('created_at', { ascending: false })
-      : { data: [], error: null };
-    if (sharedJobsResult.error) throw sharedJobsResult.error;
-    const data = [...(ownedResult.data || []), ...(sharedJobsResult.data || [])]
-      .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
+    const sharedJobs: Record<string, any>[] = [];
+    if (sharedFolderIds.length) {
+      const sharedJobsResult = await supabase.from('qa_jobs').select(activeJobFields).in('folder_id', sharedFolderIds).eq('channel_id', channelId).neq('user_id', user.id).order('created_at', { ascending: false });
+      if (sharedJobsResult.error) throw sharedJobsResult.error;
+      sharedJobs.push(...(sharedJobsResult.data || []));
+    }
+    const data = [...ownedJobs, ...sharedJobs].sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
     return Response.json({ jobs: data.map(({ original_blob_url, original_b2_key, dubbed_blob_url, user_id, ...job }) => ({
       ...job,
       sarvam_job_id: user_id === user.id ? job.sarvam_job_id : null,

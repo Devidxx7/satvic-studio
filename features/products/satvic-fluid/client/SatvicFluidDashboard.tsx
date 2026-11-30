@@ -538,8 +538,11 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         })]);
         jobHistoryLoaded.current = true;
         setJobHistoryState('ready');
-      } catch {
-        if (active && !jobHistoryLoaded.current) setJobHistoryState('error');
+      } catch (error) {
+        if (active && !jobHistoryLoaded.current) {
+          setJobHistoryState('error');
+          setNotice(error instanceof Error ? `Could not load projects: ${error.message}` : 'Could not load project history.');
+        }
       }
       finally { jobsRefreshInFlight.current = false; }
     };
