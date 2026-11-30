@@ -65,6 +65,7 @@ export default function VideoManagerDashboard({
   const [requestsLoading, setRequestsLoading] = useState(true);
   const [requestsRefreshing, setRequestsRefreshing] = useState(false);
   const [requestsError, setRequestsError] = useState('');
+  const [requestChannelId, setRequestChannelId] = useState<ChannelId>('satvic-movement');
   const [requestAction, setRequestAction] = useState<{ id: string; action: 'cancel' | 'delete' } | null>(null);
   const [requestFilter, setRequestFilter] = useState<RequestFilter>('all');
   const [requestSearchQuery, setRequestSearchQuery] = useState('');
@@ -74,27 +75,38 @@ export default function VideoManagerDashboard({
   const requestSearchInputRef = useRef<HTMLInputElement>(null);
   const requestSearchTriggerRef = useRef<HTMLButtonElement>(null);
   const requestSearchCloseTimerRef = useRef<number | null>(null);
+  const requestLoadIdRef = useRef(0);
 
   const loadRequests = useCallback(async (refresh = false) => {
+    const loadId = ++requestLoadIdRef.current;
     if (refresh) setRequestsRefreshing(true);
     try {
-      const response = await fetch('/api/video-manager/requests', { cache: 'no-store' });
+      const response = await fetch(`/api/video-manager/requests?channelId=${encodeURIComponent(requestChannelId)}`, { cache: 'no-store' });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Could not load your requests.');
+      if (loadId !== requestLoadIdRef.current) return;
       setRequests(body.requests || []);
       setRequestsError('');
     } catch (error) {
+      if (loadId !== requestLoadIdRef.current) return;
       setRequestsError(error instanceof Error ? error.message : 'Could not load your requests.');
     } finally {
-      setRequestsLoading(false);
-      setRequestsRefreshing(false);
+      if (loadId === requestLoadIdRef.current) {
+        setRequestsLoading(false);
+        setRequestsRefreshing(false);
+      }
     }
-  }, []);
+  }, [requestChannelId]);
 
   useEffect(() => {
+    setRequests([]);
+    setRequestsLoading(true);
     void loadRequests();
     const timer = window.setInterval(() => void loadRequests(), 30000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      requestLoadIdRef.current += 1;
+    };
   }, [loadRequests]);
 
   useEffect(() => {
@@ -195,8 +207,10 @@ export default function VideoManagerDashboard({
       setSourceUrl('');
       setTargetLanguages([]);
       setActiveView('request-status');
+      setRequestChannelId(channelId);
       setRequestFilter('all');
-      await loadRequests(true);
+      setRequestSearchQuery('');
+      if (requestChannelId === channelId) await loadRequests(true);
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : 'Could not submit the video request.');
     } finally {
@@ -341,6 +355,27 @@ export default function VideoManagerDashboard({
             </button>
           </header>
 
+          <section className="video-manager-channel-dashboards" aria-label="YouTube channel dashboards">
+            <header><span className="section-kicker">CHANNEL DASHBOARDS</span><p>Select a channel to view its requests and status summary.</p></header>
+            <div className="video-manager-channel-dashboard-options" role="group" aria-label="Select YouTube channel dashboard">
+              {SATVIC_CHANNELS.map(channel => <button
+                type="button"
+                key={channel.id}
+                className={`video-manager-channel-dashboard${requestChannelId === channel.id ? ' selected' : ''}`}
+                aria-pressed={requestChannelId === channel.id}
+                onClick={() => {
+                  setRequestChannelId(channel.id);
+                  setRequestFilter('all');
+                  setRequestSearchQuery('');
+                }}
+              >
+                <ChannelLogo channelId={channel.id}/>
+                <span><b>{channel.name}</b><small>{channel.handle}</small></span>
+                {requestChannelId === channel.id && <Check size={16} aria-hidden="true"/>}
+              </button>)}
+            </div>
+          </section>
+
           <section className="video-manager-status-metrics" aria-label="Request summary">
             <article className="metric-card"><span className="video-manager-metric-icon"><Languages size={17}/></span><b>{requestCounts.all}</b><small>Total requests</small></article>
             <article className="metric-card"><span className="video-manager-metric-icon pending"><Clock3 size={17}/></span><b>{requestCounts.pending}</b><small>Pending</small></article>
@@ -362,7 +397,7 @@ export default function VideoManagerDashboard({
             </header>
             {requestsError && <p className="video-manager-list-error" role="alert">{requestsError}</p>}
             {requestsLoading ? <div className="video-manager-list-state"><LoaderCircle size={18} className="spin"/> Loading your requests…</div>
-              : filteredRequests.length === 0 ? <div className="video-manager-list-empty"><span><Languages size={20}/></span><b>{!requests.length ? 'No video requests yet' : requestSearchQuery.trim() ? 'No matching requests' : 'No requests in this status'}</b><small>{!requests.length ? 'Create a dub job to see its progress here.' : requestSearchQuery.trim() ? 'Try another video name, language, or status.' : 'Choose another filter to see your requests.'}</small></div>
+              : filteredRequests.length === 0 ? <div className="video-manager-list-empty"><span><Languages size={20}/></span><b>{!requests.length ? `No requests for ${getChannel(requestChannelId)?.name || 'this channel'} yet` : requestSearchQuery.trim() ? 'No matching requests' : 'No requests in this status'}</b><small>{!requests.length ? 'Create a dub job for this channel to see its progress here.' : requestSearchQuery.trim() ? 'Try another video name, language, or status.' : 'Choose another filter to see your requests.'}</small></div>
                 : filteredRequests.length > 0 && <div className="video-manager-request-table-wrap">
                   <table className="video-manager-request-table">
                     <thead><tr><th scope="col">Name</th><th scope="col">Target languages</th><th scope="col">Submitted</th><th scope="col">Status</th><th scope="col">Source</th><th scope="col">Actions</th></tr></thead>
@@ -401,7 +436,7 @@ export default function VideoManagerDashboard({
               {(requestSearchQuery.trim() ? matchingRequests : requests).slice(0, 8).map(request => <button type="button" key={request.id} className="spotlight-result" role="option" aria-selected="false" onClick={() => selectRequestSearchResult(request)}>
                 <span className="spotlight-folder-icon"><ChannelLogo channelId={request.channel_id}/></span><span className="spotlight-result-copy"><b>{request.project_name}</b><small>{getChannel(request.channel_id)?.name || request.channel_id} · {request.video_type === 'short' ? 'Short-form' : 'Long-form'} · {request.target_languages.join(', ')}</small></span><span className={`spotlight-status ${request.status.replace('_', '-')}`}>{request.status.replace('_', ' ')}</span><ArrowRight className="spotlight-result-arrow" size={16}/>
               </button>)}
-              {!(requestSearchQuery.trim() ? matchingRequests : requests).length && <div className="spotlight-empty"><Search size={19}/><b>{requests.length ? 'No matching requests' : 'No video requests yet'}</b><span>{requests.length ? 'Try another video name, language, or status.' : 'Create a dub job to see it here.'}</span></div>}
+              {!(requestSearchQuery.trim() ? matchingRequests : requests).length && <div className="spotlight-empty"><Search size={19}/><b>{requests.length ? 'No matching requests' : `No requests for ${getChannel(requestChannelId)?.name || 'this channel'} yet`}</b><span>{requests.length ? 'Try another video name, language, or status.' : 'Create a dub job for this channel to see it here.'}</span></div>}
             </div>
             <footer className="spotlight-footer"><span><kbd>↵</kbd> Filter requests</span><span><kbd>ESC</kbd> Close</span></footer>
           </section>
