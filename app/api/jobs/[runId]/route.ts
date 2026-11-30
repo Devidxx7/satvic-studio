@@ -209,9 +209,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ru
     if (!user) return Response.json({ error: 'Sign in to update this project.' }, { status: 401 });
 
     if (updates.folder_id) {
-      const { data: folder, error: folderError } = await supabase.from('qa_folders').select('id').eq('id', updates.folder_id).eq('user_id', user.id).eq('channel_id', channelId).maybeSingle();
+      const { data: folder, error: folderError } = await supabase.from('qa_folders').select('id, user_id, is_shared').eq('id', updates.folder_id).eq('channel_id', channelId).maybeSingle();
       if (folderError) throw folderError;
-      if (!folder) return Response.json({ error: 'That folder does not belong to your account.' }, { status: 404 });
+      if (!folder || (folder.user_id !== user.id && !folder.is_shared)) return Response.json({ error: 'That folder is not available to your account.' }, { status: 404 });
     }
 
     const update = supabase.from('qa_jobs').update(updates).eq('user_id', user.id).eq('channel_id', channelId);

@@ -171,18 +171,11 @@ create policy "Users can delete their own folders" on public.qa_folders for dele
   grant select, insert, update, delete on public.qa_folders to authenticated;
 
 alter table public.qa_jobs add column if not exists folder_id uuid;
-do $$ begin
-  if not exists (select 1 from pg_constraint where conname = 'qa_jobs_folder_user_fkey') then
-    alter table public.qa_jobs add constraint qa_jobs_folder_user_fkey
-      foreign key (folder_id, user_id) references public.qa_folders (id, user_id);
-  end if;
-end $$;
-do $$ begin
-  if not exists (select 1 from pg_constraint where conname = 'qa_jobs_folder_user_channel_fkey') then
-    alter table public.qa_jobs add constraint qa_jobs_folder_user_channel_fkey
-      foreign key (folder_id, user_id, channel_id) references public.qa_folders (id, user_id, channel_id);
-  end if;
-end $$;
+alter table public.qa_jobs drop constraint if exists qa_jobs_folder_user_fkey;
+alter table public.qa_jobs drop constraint if exists qa_jobs_folder_user_channel_fkey;
+alter table public.qa_jobs drop constraint if exists qa_jobs_folder_id_fkey;
+alter table public.qa_jobs add constraint qa_jobs_folder_id_fkey
+  foreign key (folder_id) references public.qa_folders (id) on delete set null;
 drop policy if exists "Users can read their own QA jobs" on public.qa_jobs;
 drop policy if exists "Users can read own and shared QA jobs" on public.qa_jobs;
 create policy "Users can read own and shared QA jobs" on public.qa_jobs for select to authenticated
@@ -196,6 +189,7 @@ create policy "Users can read own and shared QA jobs" on public.qa_jobs for sele
     )
   );
 create index if not exists qa_jobs_folder_user_created_idx on public.qa_jobs (user_id, folder_id, created_at desc);
+create index if not exists qa_jobs_folder_channel_created_idx on public.qa_jobs (folder_id, channel_id, created_at desc);
 
 create or replace function public.start_video_manager_request(p_request_id uuid, p_manager_id uuid)
 returns jsonb

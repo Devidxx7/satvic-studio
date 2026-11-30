@@ -21,7 +21,7 @@ export async function GET(request: Request) {
     const jobFields = 'id, user_id, channel_id, run_id, sarvam_job_id, project_name, original_name, source_language, target_language, video_type, status, workflow_mode, workflow_stage, voice_review_completed, transcript_review_completed, issue_count, error_message, folder_id, original_blob_url, original_b2_key, dubbed_blob_url, created_at, updated_at';
     const legacyJobFields = 'id, user_id, channel_id, run_id, project_name, original_name, source_language, target_language, video_type, status, workflow_mode, workflow_stage, voice_review_completed, transcript_review_completed, issue_count, error_message, folder_id, original_blob_url, original_b2_key, dubbed_blob_url, created_at, updated_at';
     const [sharedFoldersResult, initialOwnedResult] = await Promise.all([
-      supabase.from('qa_folders').select('id').eq('is_shared', true).eq('channel_id', channelId).neq('user_id', user.id),
+      supabase.from('qa_folders').select('id').eq('is_shared', true).eq('channel_id', channelId),
       supabase.from('qa_jobs').select(jobFields).eq('user_id', user.id).eq('channel_id', channelId).order('created_at', { ascending: false }).limit(100),
     ]);
     if (sharedFoldersResult.error) throw sharedFoldersResult.error;

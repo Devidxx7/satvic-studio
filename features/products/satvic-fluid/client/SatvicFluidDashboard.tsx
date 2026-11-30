@@ -447,7 +447,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     if (activeFolderId) {
       const folder = folders.find(item => item.id === activeFolderId);
       setWorkflowVideoType(folder?.video_type || selectedVideoType);
-      continueWorkflowInProject(folder?.is_owner ? activeFolderId : '');
+      continueWorkflowInProject(folder?.is_owner || folder?.is_shared ? activeFolderId : '');
       return;
     }
     setWorkflowVideoType(selectedVideoType);
@@ -1485,8 +1485,8 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
   async function moveProjectToFolder(project: Project, folderId: string) {
     if (project.readOnly) { setNotice('Shared projects are read-only.'); return; }
     if (!project.jobId || movingProjectId === project.jobId) return;
-    if (folderId && !folders.find(folder => folder.id === folderId)?.is_owner) {
-      setNotice('You can only move projects into folders you own.');
+    if (folderId && !folders.find(folder => folder.id === folderId)?.is_owner && !folders.find(folder => folder.id === folderId)?.is_shared) {
+      setNotice('Choose a folder you own or one shared with you.');
       return;
     }
     const nextFolderId = folderId || null;

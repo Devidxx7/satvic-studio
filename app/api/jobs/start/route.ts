@@ -35,9 +35,9 @@ export async function POST(request: Request) {
     const folderId = body.folderId == null ? null : String(body.folderId);
     if (folderId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(folderId)) return Response.json({ error: 'Choose a valid folder.' }, { status: 400 });
     if (folderId) {
-      const { data: folder, error: folderError } = await supabase.from('qa_folders').select('id, video_type').eq('id', folderId).eq('user_id', user.id).eq('channel_id', channelId).maybeSingle();
+      const { data: folder, error: folderError } = await supabase.from('qa_folders').select('id, user_id, is_shared, video_type').eq('id', folderId).eq('channel_id', channelId).maybeSingle();
       if (folderError) throw folderError;
-      if (!folder) return Response.json({ error: 'That folder does not belong to your account.' }, { status: 404 });
+      if (!folder || (folder.user_id !== user.id && !folder.is_shared)) return Response.json({ error: 'That folder is not available to your account.' }, { status: 404 });
       if (folder.video_type !== videoType) return Response.json({ error: 'Choose a folder that matches this video format.' }, { status: 400 });
     }
     const { data: job, error: insertError } = await supabase.from('qa_jobs').insert({ user_id: user.id, channel_id: channelId, folder_id: folderId, video_type: videoType, project_name: projectName, original_name: originalName, source_language: sourceLanguage, target_language: targetLanguage, original_blob_url: originalBlobUrl, status: 'queued', workflow_mode: 'sarvam', workflow_stage: 'uploaded' }).select('id').single();
