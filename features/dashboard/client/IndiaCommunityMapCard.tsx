@@ -6,15 +6,15 @@ import { stateList } from 'vardhan-maps/data';
 
 export type IndiaMapProject = {
   target: string;
-  status: 'Needs review' | 'In progress' | 'Ready' | 'Failed' | 'Example';
+  status: 'Mistake' | 'In progress' | 'Ready' | 'Failed' | 'Example';
   issues: number;
   createdAt?: string;
 };
 
 const neutralState = 'var(--map-state-neutral, #dfe3df)';
 const statusColors = {
-  review: 'var(--map-status-review, #5950cc)',
-  failed: 'var(--map-status-failed, #e9aaa5)',
+  mistake: 'var(--map-status-mistake, #c84b43)',
+  failed: 'var(--map-status-failed, #8f4844)',
   processing: 'var(--map-status-processing, #8b68b8)',
   ready: 'var(--map-status-ready, #8fae92)',
   neutral: neutralState,
@@ -35,7 +35,7 @@ const targetStates: Record<string, string[]> = {
 };
 
 type Props = { projects?: IndiaMapProject[]; compact?: boolean };
-type MapStatus = 'review' | 'failed' | 'processing' | 'ready';
+type MapStatus = 'mistake' | 'failed' | 'processing' | 'ready';
 
 export function languagesForIndiaState(stateName: string): string[] {
   return Object.entries(targetStates).filter(([, states]) => states.includes(stateName)).map(([language]) => language);
@@ -52,16 +52,16 @@ function statusForState(stateName: string, projects: IndiaMapProject[]): MapStat
   }, stateProjects[0]);
   if (latestProject.status === 'Failed') return 'failed';
   if (latestProject.status === 'In progress') return 'processing';
-  if (latestProject.status === 'Needs review') return 'review';
+  if (latestProject.status === 'Mistake') return 'mistake';
   if (latestProject.status === 'Ready' && latestProject.issues === 0) return 'ready';
   return null;
 }
 
 function statusTitle(stateName: string, status: string | null) {
-  if (status === 'review') return `${stateName} · Dub complete, needs review`;
-  if (status === 'failed') return `${stateName} · Dub failed`;
-  if (status === 'processing') return `${stateName} · Dub in progress`;
-  if (status === 'ready') return `${stateName} · No mistake`;
+  if (status === 'mistake') return `${stateName} · Mistake found`;
+  if (status === 'failed') return `${stateName} · Job failed`;
+  if (status === 'processing') return `${stateName} · In progress`;
+  if (status === 'ready') return `${stateName} · Ready, 0 mistakes`;
   return `${stateName} · No dub activity`;
 }
 

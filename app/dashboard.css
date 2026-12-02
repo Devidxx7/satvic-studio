@@ -1643,7 +1643,7 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
   --map-state-neutral:#30363d;
   --map-state-stroke:#0d1117;
   --map-state-selected:var(--studio-accent);
-  --map-status-review:#6e67c8;
+  --map-status-mistake:#c84b43;
   --map-status-failed:#8f4844;
   --map-status-processing:#665184;
   --map-status-ready:#3f7848;
