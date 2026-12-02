@@ -554,7 +554,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
       finally { jobsRefreshInFlight.current = false; }
     };
     void refreshJobs(true);
-    const timer = window.setInterval(refreshJobs, 20_000);
+    const timer = window.setInterval(refreshJobs, 30_000);
     const onVisibilityChange = () => { if (document.visibilityState === 'visible') void refreshJobs(true); };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisibilityChange); };
@@ -655,7 +655,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
       }
     };
     void refreshCurrentJob();
-    const timer = window.setInterval(refreshCurrentJob, 10_000);
+    const timer = window.setInterval(refreshCurrentJob, 15_000);
     return () => { active = false; window.clearInterval(timer); };
   }, [details?.jobId, details?.status, details?.isExample, productId]);
 
@@ -1245,7 +1245,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         }
       } catch { /* The main analysis request remains authoritative. */ }
       finally { pollInFlight = false; }
-    }, 1200);
+    }, 5000);
     let finalDub = dubbedFile;
     try {
       if (generationMode === 'sarvam') {

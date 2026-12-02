@@ -193,3 +193,8 @@ In production, the app’s own server-side work runs on Vercel. The actual dubbi
 
 Stage	What happens and where
 1. Preflight	The browser checks the video duration, then calls a Vercel API route. That route checks sign-in, storage capacity and provider configuration; it also sends Gemini a small readiness request. It does
+
+
+
+
+The source is currently transcribed again for each language; reusing that transcript and its extracted audio would reduce repeated work.

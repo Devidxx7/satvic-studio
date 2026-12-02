@@ -684,11 +684,14 @@ export async function POST(request: Request) {
       const dubbedBlobUrl = String(json.dubbedBlobUrl || '');
       if (!originalBlobUrl.startsWith('https://') || !dubbedBlobUrl.startsWith('https://')) return NextResponse.json({ error: 'Both uploaded Blob URLs are required.' }, { status: 400 });
       const [originalBlob, dubbedBlob] = await Promise.all([
-        getBlob(originalBlobUrl, { access: 'private', useCache: false }),
-        getBlob(dubbedBlobUrl, { access: 'private', useCache: false }),
+        // Uploaded media uses unique, immutable Blob URLs, so the CDN cache is
+        // safe here and avoids an origin transfer on every QA run/retry.
+        getBlob(originalBlobUrl, { access: 'private' }),
+        getBlob(dubbedBlobUrl, { access: 'private' }),
       ]);
       if (!originalBlob || originalBlob.statusCode !== 200 || !originalBlob.blob.size) return NextResponse.json({ error: 'The original video is missing or empty in Blob storage. Upload the original video again before retrying QA.' }, { status: 409 });
       if (!dubbedBlob || dubbedBlob.statusCode !== 200 || !dubbedBlob.blob.size) return NextResponse.json({ error: 'The saved dubbed video is missing or empty in Blob storage.' }, { status: 409 });
+      console.info(JSON.stringify({ event: 'qa_media_fetch', stage: 'analysis_inputs', sourceBytes: originalBlob.blob.size, dubbedBytes: dubbedBlob.blob.size }));
       const [originalBytes, dubbedBytes] = await Promise.all([
         readBlobStream(originalBlob.stream),
         readBlobStream(dubbedBlob.stream),
