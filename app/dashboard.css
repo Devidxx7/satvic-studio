@@ -416,6 +416,8 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 .app-shell .tabs .tab-dot { background: #5950CC; }
 .app-shell .status-pill.ready { background: #e6f1e5; color: #386841; }
 .app-shell .status-pill.ready i { background: #3f7848; }
+.app-shell .status-pill.mistake, .app-shell .status-pill.mistake i { background: #fbefed; color: #a34239; }
+.app-shell .status-pill.mistake i { background: #b94a40; }
 .app-shell .issue-count.issue-hot { background: #f0efff; }
 .app-shell .queue-count { background: #f0efff; color: #5950CC; }
 .app-shell.dashboard-home-shell .sidebar { display: none; }
@@ -967,6 +969,7 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 .app-shell.product-satvic-fluid .detail-topline .status-pill,
 .app-shell.product-satvic-fluid .detail-topline .status-pill.needs-review { border-color: #e3e3df; background: #f5f5f3; color: #4d4e48; }
 .app-shell.product-satvic-fluid .detail-topline .status-pill.ready { border-color: #d7e8d5; background: #e6f1e5; color: #315f39; }
+.app-shell.product-satvic-fluid .detail-topline .status-pill.mistake { border-color: #efd1cd; background: #fbefed; color: #a34239; }
 .app-shell.product-satvic-fluid .detail-topline .status-pill i { background: #777872; }
 .app-shell.product-satvic-fluid .detail-topline .status-pill.ready i { background: #356f40; }
 .app-shell.product-satvic-fluid .detail-modal,
@@ -1004,6 +1007,8 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 .app-shell.product-satvic-fluid .status-pill.needs-review i { background: #5950cc; }
 .app-shell.product-satvic-fluid .status-pill.ready { background: #e6f1e5; color: #315f39; }
 .app-shell.product-satvic-fluid .status-pill.ready i { background: #356f40; }
+.app-shell.product-satvic-fluid .status-pill.mistake { background: #fbefed; color: #a34239; }
+.app-shell.product-satvic-fluid .status-pill.mistake i { background: #b94a40; }
 .app-shell.product-satvic-fluid .project-row:has(.status-pill.ready) .project-issues { color: #356f40; }
 .app-shell.product-satvic-fluid .job-failure { display: flex; align-items: flex-start; gap: 11px; margin: 10px 0 16px; padding: 14px 16px; border: 1px solid #f0d9d7; border-radius: 12px; background: #fdf6f5; color: #b94b4b; }
 .app-shell.product-satvic-fluid .failed-dub-available{display:grid;gap:10px;margin:12px 0 18px;padding:14px;border:1px solid #dfe7df;border-radius:12px;background:#f8faf7}
@@ -1074,6 +1079,7 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 .spotlight-result-copy>small i{font-style:normal;color:#c5c7c1}
 .spotlight-status{flex:none;padding:5px 8px;border-radius:20px;background:#f2f3f1;color:#85877f;font-size:8px;white-space:nowrap}
 .spotlight-status.needs-review{background:#f0efff;color:#5950cc}
+.spotlight-status.mistake{background:#fbefed;color:#a34239}
 .spotlight-status.in-progress{background:#eee7f8;color:#7551a4}
 .spotlight-status.ready{background:#edf4ed;color:#5e8563}
 .spotlight-status.failed{background:#fbefed;color:#b56d62}
@@ -1683,6 +1689,7 @@ body:has(.app-shell.product-satvic-fluid[data-mode=dark]){background-color:#0d11
 .app-shell.product-satvic-fluid[data-mode=dark] .primary-btn:hover,.app-shell.product-satvic-fluid[data-mode=dark] .hero-button:hover{background:var(--studio-accent-deep)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .status-pill.ready{border-color:#28633b!important;background:#173624!important;color:#7ee787!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .status-pill.ready i{background:#3fb950!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .status-pill.mistake{background:#3d2326!important;color:#ff7b72!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .status-pill.needs-review{background:#3a2f1e!important;color:#e3b341!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .status-pill.failed{background:#3d2326!important;color:#ff7b72!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .status-pill.in-progress{background:#302444!important;color:#d2a8ff!important}

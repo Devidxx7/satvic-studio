@@ -198,3 +198,10 @@ Stage	What happens and where
 
 
 The source is currently transcribed again for each language; reusing that transcript and its extracted audio would reduce repeated work.
+
+
+
+
+Your upload pattern—one video, all four dubs, then the next video—can limit peak Oracle disk and memory use. But the worker should download the source once and reuse it; otherwise it needlessly reads the same large video repeatedly from B2. Browser playback also consumes B2 downloads. OCI includes up to 10 TB/month outbound transfer, while B2’s standard free egress is up to 3× average monthly B2 storage; those are separate allowances.
+
+So, yes: the Vercel resource issue for the processing work would move off Vercel. The same workload would consume Oracle resources, and B2/provider usage would remain. To make 3–7 GB files work, the migration also needs multipart uploads and streaming or disk-based processing; simply changing the host will leave the current 450 MB limit and whole-file buffering problem in place.
