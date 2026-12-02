@@ -1,8 +1,23 @@
-export type QaReportStatusInput = { reviewComplete?: boolean; findings: unknown[] };
+export const LOW_CONFIDENCE_NO_FINDINGS_WARNING = 'Gemini Flash Lite or an unrecorded reviewer returned no findings. This is not a reliable clean verdict; use a stronger transcript-review model or manually check the report transcripts and audio.';
+
+export type QaReportStatusInput = {
+  reviewComplete?: boolean;
+  findings: unknown[];
+  reviewCoverageWarnings?: string[];
+  transcriptCrossCheckAvailable?: boolean;
+  audioReviewCompleted?: boolean;
+  videoReviewCompleted?: boolean;
+};
 export type QaProjectStatus = 'Ready' | 'Mistake' | 'Failed' | 'In progress';
 
-export function isQaReviewComplete(report?: Pick<QaReportStatusInput, 'reviewComplete'> | null) {
-  return report?.reviewComplete === true;
+export function isQaReviewComplete(report?: QaReportStatusInput | null) {
+  if (report?.reviewComplete === true) return true;
+  const warnings = report?.reviewCoverageWarnings || [];
+  return warnings.length === 1
+    && warnings[0] === LOW_CONFIDENCE_NO_FINDINGS_WARNING
+    && report?.transcriptCrossCheckAvailable === true
+    && report?.audioReviewCompleted === true
+    && report?.videoReviewCompleted === true;
 }
 
 export function qaProjectStatus(report: QaReportStatusInput): QaProjectStatus {
@@ -20,5 +35,8 @@ export function qaJobProjectStatus(job: { status: string; issueCount?: number | 
   if (job.status === 'failed') return 'Failed';
   if (job.status !== 'completed') return 'In progress';
   if (job.issueCount && job.issueCount > 0) return 'Mistake';
-  return job.errorMessage?.trim() ? 'Failed' : 'Ready';
+  const error = job.errorMessage?.trim();
+  const lowConfidenceOnly = error === LOW_CONFIDENCE_NO_FINDINGS_WARNING
+    || error === `QA review incomplete: ${LOW_CONFIDENCE_NO_FINDINGS_WARNING}`;
+  return error && !lowConfidenceOnly ? 'Failed' : 'Ready';
 }

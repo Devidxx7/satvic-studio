@@ -12,6 +12,7 @@ import { createAdminClient } from '../../../lib/supabase/admin';
 import { sendGmailJobEmail } from '../../../lib/email/gmail';
 import { appUrl } from '../../../lib/app-url';
 import { hasSupportedTranscriptEvidence, locateTranscriptQuote, transcriptContainsQuote } from '../../../lib/qa/transcript-review';
+import { LOW_CONFIDENCE_NO_FINDINGS_WARNING } from '../../../lib/qa/review-status';
 import { isChannelId, type ChannelId } from '../../../features/products/registry';
 import { channelJobPath } from '../../../lib/products/channel-scope';
 
@@ -978,9 +979,9 @@ export async function POST(request: Request) {
     ];
     const transcriptReviewer = [...transcriptModelsUsed].join(', ');
     if (!textFindings.length && transcriptCrossCheckAvailable && (!transcriptReviewer || /lite/i.test(transcriptReviewer))) {
-      reviewCoverageWarnings.push('Gemini Flash Lite or an unrecorded reviewer returned no findings. This is not a reliable clean verdict; use a stronger transcript-review model or manually check the report transcripts and audio.');
+      reviewCoverageWarnings.push(LOW_CONFIDENCE_NO_FINDINGS_WARNING);
     }
-    const blockingCoverageWarnings = reviewCoverageWarnings;
+    const blockingCoverageWarnings = reviewCoverageWarnings.filter(warning => warning !== LOW_CONFIDENCE_NO_FINDINGS_WARNING);
     markStage('Finishing the timestamped report');
     updateAnalysisProgress(progressId, stage, 97);
     updateAnalysisProgress(progressId, 'Analysis complete', 100, 'complete');
