@@ -52,7 +52,6 @@ type QaCheckpoint = {
   videoReviewFindings?: AudioFinding[];
   videoReviewComplete?: boolean;
   videoReviewVersion?: number;
-  dubbedScriptResult?: Transcript;
   dubbedAudioResult?: Transcript;
   audioReviewChunkCount?: number;
   audioReviewModels?: string[];
@@ -381,26 +380,6 @@ async function transcribeWithSarvam(
   return { transcript, segments, detectedLanguage: data.language_code || languageCode, engine: 'Sarvam Saaras v4' };
 }
 
-function parseSarvamSrt(srt: string, language: string): Transcript | null {
-  const time = (value: string) => {
-    const match = value.trim().match(/^(\d{2,}):(\d{2}):(\d{2})[,.](\d{3})$/);
-    return match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) + Number(match[4]) / 1000 : NaN;
-  };
-  const segments: Segment[] = [];
-  for (const block of srt.replace(/^\uFEFF/, '').split(/\r?\n\s*\r?\n/)) {
-    const lines = block.trim().split(/\r?\n/);
-    const timingIndex = lines.findIndex(line => line.includes('-->'));
-    if (timingIndex < 0) continue;
-    const [startText, endText] = lines[timingIndex].split('-->').map(value => value.trim().split(/\s+/)[0]);
-    const start = time(startText || '');
-    const end = time(endText || '');
-    const text = lines.slice(timingIndex + 1).join(' ').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').trim();
-    if (text && Number.isFinite(start) && Number.isFinite(end) && end >= start) segments.push({ start, end, text });
-  }
-  if (!segments.length) return null;
-  return { transcript: segments.map(segment => segment.text).join(' '), segments, detectedLanguage: language, engine: 'Sarvam dubbing SRT export' };
-}
-
 async function sarvamJson(path: string, key: string, body: Json): Promise<Json> {
   const response = await fetch(`${SARVAM}${path}`, {
     method: 'POST',
@@ -469,62 +448,12 @@ function phrasesSupportSameFinding(audio: AudioFinding, text: AudioFinding) {
 }
 
 function buildTranscriptReviewChunks(source: Transcript, dub: Transcript): TranscriptReviewChunk[] {
-  const makeTextChunks = () => {
-    const chunkSize = 6500;
-    const overlap = 900;
-    const stride = chunkSize - overlap;
-    const longest = Math.max(source.transcript.length, dub.transcript.length);
-    const count = Math.max(1, Math.ceil(longest / stride));
-    return Array.from({ length: count }, (_, index) => {
-      const startRatio = Math.max(0, (index * stride) / Math.max(longest, 1));
-      const endRatio = Math.min(1, (index * stride + chunkSize) / Math.max(longest, 1));
-      const coreEndRatio = Math.min(1, ((index + 1) * stride) / Math.max(longest, 1));
-      const take = (text: string) => text.slice(Math.floor(startRatio * text.length), Math.ceil(endRatio * text.length));
-      const backTranslationText = dub.transcript.slice(Math.floor(startRatio * dub.transcript.length), Math.floor(coreEndRatio * dub.transcript.length));
-      return { id: String(index), sourceText: take(source.transcript), dubText: take(dub.transcript), backTranslationText };
-    });
-  };
-  if (!source.segments.length || !dub.segments.length) return makeTextChunks();
-
-  const sourceDuration = source.segments[source.segments.length - 1]?.end || 0;
-  const dubDuration = dub.segments[dub.segments.length - 1]?.end || 0;
-  const duration = Math.max(sourceDuration, dubDuration);
-  if (!sourceDuration || !dubDuration) return makeTextChunks();
-  const chunks: TranscriptReviewChunk[] = [];
-  const windowSeconds = 120;
-  const stepSeconds = 100;
-  const addWindow = (progressStart: number, progressEnd: number, coreStart: number, coreEnd: number) => {
-    const sourceStart = progressStart * sourceDuration;
-    const sourceEnd = progressEnd * sourceDuration;
-    const dubStart = progressStart * dubDuration;
-    const dubEnd = progressEnd * dubDuration;
-    const dubCoreStart = coreStart * dubDuration;
-    const dubCoreEnd = coreEnd * dubDuration;
-    const sourceParts = source.segments.map((segment, index) => ({ segment, index })).filter(({ segment }) => segment.end >= sourceStart && segment.start <= sourceEnd);
-    const dubParts = dub.segments.map((segment, index) => ({ segment, index })).filter(({ segment }) => segment.end >= dubStart && segment.start <= dubEnd);
-    const backTranslationParts = dub.segments.map((segment, index) => ({ segment, index }))
-      .filter(({ segment }) => segment.start >= dubCoreStart && (segment.start < dubCoreEnd || coreEnd >= 1 && segment.start <= dubCoreEnd));
-    const sourceText = sourceParts.map(({ segment, index }) => `[${index}] ${segment.start.toFixed(1)}-${segment.end.toFixed(1)}s: ${segment.text}`).join('\n');
-    const dubText = dubParts.map(({ segment, index }) => `[${index}] ${segment.start.toFixed(1)}-${segment.end.toFixed(1)}s: ${segment.text}`).join('\n');
-    const backTranslationText = backTranslationParts.map(({ segment, index }) => `[${index}] ${segment.start.toFixed(1)}-${segment.end.toFixed(1)}s: ${segment.text}`).join('\n');
-    if (!sourceText && !dubText) return;
-    if (sourceText.length + dubText.length > 12000 && (coreEnd - coreStart) * duration > 24) {
-      const midpoint = (coreStart + coreEnd) / 2;
-      const overlap = Math.min(8 / duration, (coreEnd - coreStart) / 4);
-      addWindow(progressStart, Math.min(progressEnd, midpoint + overlap), coreStart, midpoint);
-      addWindow(Math.max(progressStart, midpoint - overlap), progressEnd, midpoint, coreEnd);
-      return;
-    }
-    chunks.push({ id: String(chunks.length), sourceText, dubText, backTranslationText });
-  };
-  const chunkCount = Math.ceil(duration / stepSeconds);
-  for (let index = 0; index < chunkCount; index += 1) {
-    const progressStart = (index * stepSeconds) / duration;
-    const progressEnd = Math.min(1, (index * stepSeconds + windowSeconds) / duration);
-    const coreEnd = Math.min(1, ((index + 1) * stepSeconds) / duration);
-    addWindow(progressStart, progressEnd, progressStart, coreEnd);
-  }
-  return chunks.length ? chunks : makeTextChunks();
+  // Compare complete narratives. Time-window pairing was producing unrelated
+  // source/dub passages whenever the dub ran faster, slower, or reordered clauses.
+  const format = (transcript: Transcript) => transcript.segments.length
+    ? transcript.segments.map((segment, index) => `[${index}] ${segment.text}`).join('\n')
+    : transcript.transcript;
+  return [{ id: '0', sourceText: format(source), dubText: format(dub), backTranslationText: format(dub) }];
 }
 function formatSegmentsRange(segments: Segment[], start: number, end: number) {
   return segments.map((segment, index) => ({ segment, index }))
@@ -533,27 +462,14 @@ function formatSegmentsRange(segments: Segment[], start: number, end: number) {
     .join('\n');
 }
 
-function segmentRange(segments: Segment[], startIndex: unknown, endIndex: unknown, startTime: unknown, endTime: unknown) {
-  if (!segments.length) return { start: typeof startTime === 'number' && Number.isFinite(startTime) ? Math.max(0, startTime) : undefined, end: typeof endTime === 'number' && Number.isFinite(endTime) ? Math.max(0, endTime) : undefined };
-  const resolveIndex = (value: unknown, fallbackTime: unknown) => {
-    if (Number.isInteger(value) && Number(value) >= 0 && Number(value) < segments.length) return Number(value);
-    if (typeof fallbackTime === 'number' && Number.isFinite(fallbackTime)) return segments.reduce((best, segment, index) => Math.abs(segment.start - fallbackTime) < Math.abs(segments[best].start - fallbackTime) ? index : best, 0);
-    return undefined;
-  };
-  const first = resolveIndex(startIndex, startTime);
-  const last = resolveIndex(endIndex, endTime);
-  if (first === undefined) return { start: undefined, end: undefined };
-  const boundedEnd = Math.max(first, last ?? first);
-  return { start: segments[first].start, end: segments[boundedEnd].end };
-}
 async function geminiTranscriptReviewPass(source: Transcript, dub: Transcript, chunk: TranscriptReviewChunk, sourceLanguage: string, targetLanguage: string, modelsUsed: Set<string>): Promise<{ findings: AudioFinding[]; backTranslation: string }> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new Error('GEMINI_API_KEY is missing for transcript review.');
   const model = process.env.GEMINI_TRANSCRIPT_REVIEW_MODEL?.trim() || process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
-  const prompt = `You are reviewing passage ${Number(chunk.id) + 1} in a full-video dubbing QA. Both passages are Saaras v4 transcripts of the original audio and finished dubbed audio. Source language: ${sourceLanguage}; dub language: ${targetLanguage}. Translate the DUB CORE below into ${sourceLanguage} and return that translation in backTranslation. Keep its original order, but omit segment numbers and timestamps from the translation. Use this Gemini translation to compare meaning with the original transcript. Compare complete clauses and propositions by meaning, never word-by-word or by matching words in the same position. For example, Hindi "मैं लड़का हूँ" means "I am a boy"; do not compare "I am" with "लड़का" as if those were corresponding phrases. Compare corresponding ideas in narrative order, not merely lines with similar timestamps; the source and dub may speak the same idea at different times. First identify the full dubbed clause, translate that clause naturally, then compare it with the source clause expressing the same idea. Never pair unrelated source and dub passages, including adjacent sentences that happen to fall in the same time window. Only report a mismatch when the exact quoted source and dub phrases express the same proposition but differ in meaning; if you cannot confidently align them, do not report a mismatch. Check each idea in both directions, including every number, name, quantity, negation, instruction, omission, and addition. Natural rewording and language-specific word order are correct. Use the overlapping transcript context to handle timing shifts, but translate only the DUB CORE so adjacent passages do not duplicate evidence. Do not call content missing or added only because it is absent from one passage. Quote exact original and dubbed Saaras transcript text, and return segment indexes that contain those exact quotes. For each finding, include backTranslationQuote: a natural ${sourceLanguage} translation of that exact dubQuote. Use it as the bridge to sourceQuote; do not report a mismatch if the quoted passages are unrelated. Do not infer pronunciation, voice gender, or accent from text. Do not judge health advice without a trusted reference. ${targetLanguageReviewNote(targetLanguage)} Return every distinct concrete mismatch in separate findings. Return an empty list when no mismatch is evident. JSON only: {"backTranslation":"dub core translated to source language","findings":[{"severity":"critical|review|info","category":"Meaning|Omission/addition|Numbers/names|Language mixing|Other","title":"short issue","detail":"plain-English explanation of the difference","sourceQuote":"exact source phrase","dubQuote":"exact dubbed transcript phrase","backTranslationQuote":"dub quote translated to source language","sourceStartSegment":0,"sourceEndSegment":0,"dubStartSegment":0,"dubEndSegment":0}]}
+  const prompt = `You are reviewing the complete narratives. The source transcript engine is ${source.engine}; the dub transcript engine is ${dub.engine}. Source language: ${sourceLanguage}; dub language: ${targetLanguage}. Translate the DUB CORE below into ${sourceLanguage} and return that translation in backTranslation. Keep its original order, but omit segment numbers and timestamps from the translation. Use this Gemini translation to compare meaning with the original transcript. Compare complete clauses and propositions by meaning, never word-by-word or by matching words in the same position. For example, Hindi "मैं लड़का हूँ" means "I am a boy"; do not compare "I am" with "लड़का" as if those were corresponding phrases. Compare corresponding ideas in narrative order, never by timestamp or segment position; the source and dub may speak the same idea at different times. First identify the full dubbed clause, translate that clause naturally, then compare it with the source clause expressing the same idea. Never pair unrelated source and dub passages. Only report a mismatch when the exact quoted source and dub phrases express the same proposition but differ in meaning; if you cannot confidently align them, do not report a mismatch. Check each idea in both directions, including every number, name, quantity, negation, instruction, omission, and addition. Natural rewording and language-specific word order are correct. Use the complete narratives to handle timing shifts and translate the complete DUB CORE exactly once. Do not call content missing or added only because it is absent from one passage. Quote exact source and dub transcript text, and return segment indexes that contain those exact quotes. For each finding, include backTranslationQuote: a natural ${sourceLanguage} translation of that exact dubQuote. Use it as the bridge to sourceQuote; do not report a mismatch if the quoted passages are unrelated. Do not infer pronunciation, voice gender, or accent from text. Do not judge health advice without a trusted reference. ${targetLanguageReviewNote(targetLanguage)} Return every distinct concrete mismatch in separate findings. Return an empty list when no mismatch is evident. JSON only: {"backTranslation":"dub core translated to source language","findings":[{"severity":"critical|review|info","category":"Meaning|Omission/addition|Numbers/names|Language mixing|Other","title":"short issue","detail":"plain-English explanation of the difference","sourceQuote":"exact source phrase","dubQuote":"exact dubbed transcript phrase","backTranslationQuote":"dub quote translated to source language","sourceStartSegment":0,"sourceEndSegment":0,"dubStartSegment":0,"dubEndSegment":0}]}
 
 SOURCE AUDIO TRANSCRIPT (${sourceLanguage}):\n${chunk.sourceText}\n\nDUB AUDIO TRANSCRIPT (${targetLanguage}):\n${chunk.dubText}\n\nDUB CORE TO TRANSLATE ONCE (${targetLanguage}):\n${chunk.backTranslationText}`;
-  const evidencePolicy = `\n\nOmission/addition evidence exception: a genuine omission has sourceQuote set to the exact source text and dubQuote and backTranslationQuote set to empty strings. A genuine addition has sourceQuote empty, dubQuote set to exact dub transcript text, and backTranslationQuote set to its translation into ${sourceLanguage}. Use category "Omission/addition". Never invent text for a missing side. Only flag it when the whole surrounding passage confirms the content is absent, not merely outside this chunk. For every non-empty sourceQuote or dubQuote, copy an exact contiguous phrase from the corresponding Saaras transcript above.`;
+  const evidencePolicy = `\n\nOmission/addition evidence exception: a genuine omission has sourceQuote set to the exact source text and dubQuote and backTranslationQuote set to empty strings. A genuine addition has sourceQuote empty, dubQuote set to exact dub transcript text, and backTranslationQuote set to its translation into ${sourceLanguage}. Use category "Omission/addition". Never invent text for a missing side. Only flag it when the complete narratives confirm the content is absent. For every non-empty sourceQuote or dubQuote, copy an exact contiguous phrase from the corresponding transcript above.`;
   const response = await geminiRequest({ model, input: `${prompt}${evidencePolicy}`, response_format: { type: 'text', mime_type: 'application/json', schema: transcriptFindingsSchema }, generation_config: { max_output_tokens: 6144 } }, key, 150_000);
   const usedModel = response.headers.get('x-satvic-gemini-model');
   if (usedModel) modelsUsed.add(usedModel);
@@ -603,7 +519,7 @@ async function geminiAudioReview(sourceInput: Transcript, dubInput: Transcript, 
   const body = {
     model,
     input: [
-      { type: 'text', text: `You are reviewing only audio from ${clipStart.toFixed(1)} to ${clipEnd.toFixed(1)} seconds. You are an audio dubbing quality reviewer. You can listen to BOTH attached audio tracks. Track 1 is the original ${sourceLanguage}; track 2 is the finished dub in ${targetLanguage}. Compare the words actually spoken in the audio, not merely the transcripts. The supplied source transcript and dub transcript or SRT help locate speech but may contain omissions or errors; the attached audio itself is authoritative. Independently listen to each audio track and form an internal transcript of the words actually spoken, then compare those words; never treat a matching transcript as proof that the dub audio is correct. Align complete clauses by meaning, not individual words or their position in the sentence. For example, Hindi "मैं लड़का हूँ" means "I am a boy"; do not compare "I am" with "लड़का" as if they were corresponding phrases. Translation word order and natural rewording are not errors. Use surrounding context and narrative order—not just the nearest timestamp—to align translated dialogue when timing differs. The transcript context below includes nearby sentences outside the attached audio clips; use those lines only to match the same idea across languages, never as evidence for a finding. Findings must be audible in the attached clips. Flag a spoken omission, addition, changed number/name/meaning, or other audible mismatch even when the supplied transcripts look equivalent. The timestamped transcripts below help locate speech; audio is the evidence. Find EVERY distinct issue and each separate occurrence; do not stop after one or combine separate times. Check changed meaning, omissions/additions, each quantity and unit, and claims changed from below to above a limit. Flag clear English words or phrases used instead of the selected target language as Language mixing; ignore proper names, brands, and common loanwords. Do not judge health or nutrition safety without a trusted reference. ${targetLanguageReviewNote(targetLanguage)} Do not label a regional accent as wrong just because it differs; only flag if it affects intelligibility or brief requirements. For each issue give start and end seconds relative to the start of this supplied audio clip (the app adds the clip offset), a category, severity (critical/review/info), a plain-English explanation that states what the source says and what the dub says, with short quotes. Only report a mismatch when the source and dub quotes express the same proposition but differ in meaning; if you cannot confidently match them, state the uncertainty instead of pairing unrelated or adjacent sentences. Return the zero-based start/end segment indexes for the closest supplied transcript segments (sourceStartSegment, sourceEndSegment, dubStartSegment, dubEndSegment), or null indexes when no transcript segment is supplied. Use transcript segments as timing anchors when available. Do not invent issues or exact quotes. If audio or transcripts are unclear, state the uncertainty instead of guessing. Output JSON only: {"findings":[ {"severity":"critical|review|info","category":"Meaning|Omission/addition|Numbers/names|Language mixing|Pronunciation/intelligibility|Accent/voice|Pacing/timing|Audio quality|Other","title":"short actionable issue","detail":"what the source says and what the dub says","sourceQuote":"short source phrase","dubQuote":"short target-language phrase heard","sourceStart":0,"sourceEnd":1,"dubStart":0,"dubEnd":1,"sourceStartSegment":0,"sourceEndSegment":0,"dubStartSegment":0,"dubEndSegment":0}]}. If no concrete issue is audible, return {"findings":[]}.\n\nSOURCE TRANSCRIPT CONTEXT (seconds; includes nearby sentences around this clip):\n${formatSegmentsRange(source.segments, Math.max(0, clipStart - 30), clipEnd + 30)}\n\nDUB TRANSCRIPT CONTEXT (seconds; includes nearby sentences around this clip):\n${formatSegmentsRange(dub.segments, Math.max(0, clipStart - 30), clipEnd + 30)}\n\nFull source transcript: ${sourceInput.transcript.slice(0, 8000)}\n\nFull dub transcript: ${dubInput.transcript.slice(0, 8000)}` },
+      { type: 'text', text: `You are reviewing only audio from ${clipStart.toFixed(1)} to ${clipEnd.toFixed(1)} seconds. You are an audio dubbing quality reviewer. You can listen to BOTH attached audio tracks. Track 1 is the original ${sourceLanguage}; track 2 is the finished dub in ${targetLanguage}. Compare the words actually spoken in the audio, not merely the transcripts. The supplied Saaras transcripts help locate speech but may contain omissions or errors; the attached audio itself is authoritative. Independently listen to each audio track and form an internal transcript of the words actually spoken, then compare those words; never treat a matching transcript as proof that the dub audio is correct. Align complete clauses by meaning, not individual words or their position in the sentence. For example, Hindi "मैं लड़का हूँ" means "I am a boy"; do not compare "I am" with "लड़का" as if they were corresponding phrases. Translation word order and natural rewording are not errors. Use surrounding context and narrative order—not just the nearest timestamp—to align translated dialogue when timing differs. The transcript context below includes nearby sentences outside the attached audio clips; use those lines only to match the same idea across languages, never as evidence for a finding. Findings must be audible in the attached clips. Flag a spoken omission, addition, changed number/name/meaning, or other audible mismatch even when the supplied transcripts look equivalent. The timestamped transcripts below help locate speech; audio is the evidence. Find EVERY distinct issue and each separate occurrence; do not stop after one or combine separate times. Check changed meaning, omissions/additions, each quantity and unit, and claims changed from below to above a limit. Flag clear English words or phrases used instead of the selected target language as Language mixing; ignore proper names, brands, and common loanwords. Do not judge health or nutrition safety without a trusted reference. ${targetLanguageReviewNote(targetLanguage)} Do not label a regional accent as wrong just because it differs; only flag if it affects intelligibility or brief requirements. For each issue give start and end seconds relative to the start of this supplied audio clip (the app adds the clip offset), a category, severity (critical/review/info), a plain-English explanation that states what the source says and what the dub says, with short quotes. Only report a mismatch when the source and dub quotes express the same proposition but differ in meaning; if you cannot confidently match them, state the uncertainty instead of pairing unrelated or adjacent sentences. Return the zero-based start/end segment indexes for the closest supplied transcript segments (sourceStartSegment, sourceEndSegment, dubStartSegment, dubEndSegment), or null indexes when no transcript segment is supplied. Use transcript segments as timing anchors when available. Do not invent issues or exact quotes. If audio or transcripts are unclear, state the uncertainty instead of guessing. Output JSON only: {"findings":[ {"severity":"critical|review|info","category":"Meaning|Omission/addition|Numbers/names|Language mixing|Pronunciation/intelligibility|Accent/voice|Pacing/timing|Audio quality|Other","title":"short actionable issue","detail":"what the source says and what the dub says","sourceQuote":"short source phrase","dubQuote":"short target-language phrase heard","sourceStart":0,"sourceEnd":1,"dubStart":0,"dubEnd":1,"sourceStartSegment":0,"sourceEndSegment":0,"dubStartSegment":0,"dubEndSegment":0}]}. If no concrete issue is audible, return {"findings":[]}.\n\nSOURCE TRANSCRIPT CONTEXT (seconds; includes nearby sentences around this clip):\n${formatSegmentsRange(source.segments, Math.max(0, clipStart - 30), clipEnd + 30)}\n\nDUB TRANSCRIPT CONTEXT (seconds; includes nearby sentences around this clip):\n${formatSegmentsRange(dub.segments, Math.max(0, clipStart - 30), clipEnd + 30)}\n\nFull source transcript: ${sourceInput.transcript.slice(0, 8000)}\n\nFull dub transcript: ${dubInput.transcript.slice(0, 8000)}` },
       { type: 'text', text: 'These are the complete original and dubbed audio tracks, not synchronized 30-second excerpts. Match the same spoken ideas across the full recordings even if they occur at different times. Report source and dub timestamps independently from each track’s beginning, and only cite speech that is audible in its corresponding audio track.' },
       { type: 'audio', data: sourceClip.data, mime_type: sourceClip.mime_type },
       { type: 'audio', data: dubClip.data, mime_type: dubClip.mime_type },
@@ -629,12 +545,22 @@ async function geminiAudioReview(sourceInput: Transcript, dubInput: Transcript, 
     throw new Error('Gemini audio review returned a malformed finding.');
   }
   const findings = (parsed.findings as Json[]).map((item: Json): AudioFinding => {
-    const sourceRange = Number.isInteger(item.sourceStartSegment)
-      ? segmentRange(source.segments, item.sourceStartSegment, item.sourceEndSegment, item.sourceStart != null ? clipStart + Number(item.sourceStart) : undefined, item.sourceEnd != null ? clipStart + Number(item.sourceEnd) : undefined)
-      : { start: item.sourceStart != null && Number.isFinite(Number(item.sourceStart)) ? clipStart + Number(item.sourceStart) : undefined, end: item.sourceEnd != null && Number.isFinite(Number(item.sourceEnd)) ? clipStart + Number(item.sourceEnd) : undefined };
-    const dubRange = Number.isInteger(item.dubStartSegment)
-      ? segmentRange(dub.segments, item.dubStartSegment, item.dubEndSegment, item.dubStart != null ? clipStart + Number(item.dubStart) : undefined, item.dubEnd != null ? clipStart + Number(item.dubEnd) : undefined)
-      : { start: item.dubStart != null && Number.isFinite(Number(item.dubStart)) ? clipStart + Number(item.dubStart) : undefined, end: item.dubEnd != null && Number.isFinite(Number(item.dubEnd)) ? clipStart + Number(item.dubEnd) : undefined };
+    const reportedSourceStart = item.sourceStart != null && Number.isFinite(Number(item.sourceStart)) ? clipStart + Number(item.sourceStart) : undefined;
+    const reportedDubStart = item.dubStart != null && Number.isFinite(Number(item.dubStart)) ? clipStart + Number(item.dubStart) : undefined;
+    const nearestSegmentIndex = (segments: Segment[], time: number | undefined) => time === undefined || !segments.length ? undefined
+      : segments.reduce((best, segment, index) => Math.abs(segment.start - time) < Math.abs(segments[best].start - time) ? index : best, 0);
+    // A transcript quote is a stronger timing anchor than a model-generated
+    // index, which can otherwise point at an unrelated segment.
+    const sourceQuotedRange = locateTranscriptQuote(source.segments, String(item.sourceQuote || ''), nearestSegmentIndex(source.segments, reportedSourceStart));
+    const dubQuotedRange = locateTranscriptQuote(dub.segments, String(item.dubQuote || ''), nearestSegmentIndex(dub.segments, reportedDubStart));
+    const sourceRange = sourceQuotedRange.start !== undefined ? sourceQuotedRange : {
+      start: reportedSourceStart,
+      end: item.sourceEnd != null && Number.isFinite(Number(item.sourceEnd)) ? clipStart + Number(item.sourceEnd) : undefined,
+    };
+    const dubRange = dubQuotedRange.start !== undefined ? dubQuotedRange : {
+      start: reportedDubStart,
+      end: item.dubEnd != null && Number.isFinite(Number(item.dubEnd)) ? clipStart + Number(item.dubEnd) : undefined,
+    };
     return {
       severity: item.severity, title: String(item.title).slice(0, 140), detail: String(item.detail).slice(0, 1000),
       category: String(item.category || 'Other'), sourceQuote: String(item.sourceQuote || '').slice(0, 300), dubQuote: String(item.dubQuote || '').slice(0, 300), sourceStart: sourceRange.start, sourceEnd: sourceRange.end,
@@ -733,11 +659,8 @@ export async function POST(request: Request) {
             else {
               if (typeof parsed.originalTranscript === 'string' && Array.isArray(parsed.originalSegments)) {
                 checkpoint.originalResult = { transcript: parsed.originalTranscript, segments: parsed.originalSegments, detectedLanguage: parsed.sourceLanguage || json.sourceLanguage || '', engine: parsed.originalTranscriptionEngine || 'Sarvam Saaras v4' };
-                if (parsed.generatedBySarvam === true && typeof parsed.dubSubtitleTranscript === 'string' && parsed.dubSubtitleTranscript.trim()) {
-                  checkpoint.dubbedScriptResult = { transcript: parsed.dubSubtitleTranscript, segments: Array.isArray(parsed.dubSubtitleSegments) ? parsed.dubSubtitleSegments : [], detectedLanguage: parsed.targetLanguage || json.targetLanguage || '', engine: 'Sarvam dubbing SRT export' };
-                }
                 if (typeof parsed.dubbedTranscript === 'string' && Array.isArray(parsed.dubbedSegments)) {
-                  const storedDubEngine = parsed.dubbedTranscriptionEngine || (parsed.dubSubtitleTranscript && parsed.dubSubtitleTranscript === parsed.dubbedTranscript ? 'Sarvam dubbing SRT export' : 'Sarvam Saaras v4');
+                  const storedDubEngine = parsed.dubbedTranscriptionEngine || 'Sarvam Saaras v4';
                   checkpoint.dubbedResult = { transcript: parsed.dubbedTranscript, segments: parsed.dubbedSegments, detectedLanguage: parsed.targetLanguage || json.targetLanguage || '', engine: storedDubEngine };
                 }
                 if (typeof parsed.backTranslation === 'string' && parsed.backTranslation.trim()) checkpoint.backTranslation = parsed.backTranslation;
@@ -800,16 +723,13 @@ export async function POST(request: Request) {
       appUrl: appUrl(),
     });
 
-    const dubbedSubtitleSrt = typeof json.dubbedSubtitleSrt === 'string' && json.dubbedSubtitleSrt.length <= 2_000_000 ? json.dubbedSubtitleSrt : '';
     let originalResult = checkpoint.originalResult;
-    const parsedDubScript = checkpoint.dubbedScriptResult || (dubbedSubtitleSrt && parseSarvamSrt(dubbedSubtitleSrt, target.sarvam)) || undefined;
-    let dubbedScriptResult = parsedDubScript;
     let dubbedResult = checkpoint.dubbedResult;
     if (dubbedResult && dubbedResult.engine !== 'Sarvam Saaras v4') dubbedResult = checkpoint.dubbedResult = undefined;
-    if (reviewOnly && (!originalResult || !dubbedResult || originalResult.engine !== 'Sarvam Saaras v4' || dubbedResult.engine !== 'Sarvam Saaras v4' || !originalResult.transcript.trim() || !dubbedResult.transcript.trim())) {
-      return NextResponse.json({ error: 'Saved Saaras transcripts are not available for this project. QA was not started, and no new transcription was requested.' }, { status: 409 });
+    if (reviewOnly && (originalResult?.engine !== 'Sarvam Saaras v4' || dubbedResult?.engine !== 'Sarvam Saaras v4' || !originalResult?.transcript.trim() || !dubbedResult?.transcript.trim())) {
+      return NextResponse.json({ error: 'Saved Saaras transcripts for both tracks are not available. QA was not started, and no new transcription was requested.' }, { status: 409 });
     }
-    if (!reviewOnly && checkpoint.transcriptComparisonVersion !== 8) {
+    if (!reviewOnly && checkpoint.transcriptComparisonVersion !== 9) {
       if (generatedBySarvam && originalResult?.engine !== 'Sarvam Saaras v4') originalResult = checkpoint.originalResult = undefined;
       dubbedResult = checkpoint.dubbedResult = undefined;
       checkpoint.dubbedAudioResult = undefined;
@@ -821,7 +741,7 @@ export async function POST(request: Request) {
       checkpoint.textBackTranslations = {};
       checkpoint.transcriptReviewModels = [];
       checkpoint.backTranslation = undefined;
-      checkpoint.transcriptComparisonVersion = 8;
+      checkpoint.transcriptComparisonVersion = 9;
       checkpoint.audioReviewComplete = false;
       checkpoint.audioReviewChunks = {};
       checkpoint.audioReviewModels = [];
@@ -846,7 +766,7 @@ export async function POST(request: Request) {
       checkpoint.videoReviewFindings = [];
       checkpoint.reviewRunId = reviewRunId;
     }
-    if (checkpoint.transcriptReviewPromptVersion !== 2) {
+    if (checkpoint.transcriptReviewPromptVersion !== 3) {
       checkpoint.textReviewComplete = false;
       checkpoint.textReviewAttempted = false;
       checkpoint.textFindings = [];
@@ -855,15 +775,15 @@ export async function POST(request: Request) {
       checkpoint.textBackTranslations = {};
       checkpoint.transcriptReviewModels = [];
       checkpoint.backTranslation = undefined;
-      checkpoint.transcriptReviewPromptVersion = 2;
+      checkpoint.transcriptReviewPromptVersion = 3;
     }
-    if (checkpoint.audioReviewPromptVersion !== 6) {
+    if (checkpoint.audioReviewPromptVersion !== 7) {
       checkpoint.audioReviewComplete = false;
       checkpoint.audioReviewChunks = {};
       checkpoint.audioReviewModels = [];
       checkpoint.audioFindings = [];
       checkpoint.audioReviewChunkCount = undefined;
-      checkpoint.audioReviewPromptVersion = 6;
+      checkpoint.audioReviewPromptVersion = 7;
     }
     if (checkpoint.videoReviewVersion !== 1) {
       checkpoint.videoReviewComplete = false;
@@ -871,7 +791,7 @@ export async function POST(request: Request) {
       checkpoint.videoReviewVersion = 1;
     }
     if (!originalResult || !dubbedResult) {
-      markStage(generatedBySarvam ? 'Transcribing original and dubbed media with Saaras' : dubbedResult ? 'Transcribing source with Sarvam' : 'Transcribing source and dubbed media with Sarvam');
+      markStage(originalResult ? 'Transcribing dubbed media with Saaras' : dubbedResult ? 'Transcribing source with Saaras' : 'Transcribing source and dubbed media with Saaras');
       await updateWorkflowProgress({ workflow_stage: 'saaras_transcription' });
       updateAnalysisProgress(progressId, stage, 24);
       const transcriptionJobCallbacks = (track: 'original' | 'dubbed') => ({
@@ -893,9 +813,8 @@ export async function POST(request: Request) {
       originalResult = newOriginalResult;
       dubbedResult = newDubResult;
     }
-    if (!originalResult || !dubbedResult) throw new Error('Sarvam Saaras did not return both source and dubbed transcripts.');
+    if (!originalResult || !dubbedResult) throw new Error('A transcript for both the source and dub is required for QA.');
     await updateWorkflowProgress({ workflow_stage: 'transcripts_complete' });
-    if (generatedBySarvam && dubbedScriptResult) checkpoint.dubbedScriptResult = dubbedScriptResult;
     markStage('Preparing transcript and audio evidence');
     updateAnalysisProgress(progressId, stage, 66);
     let backTranslation = '';
@@ -1029,7 +948,7 @@ export async function POST(request: Request) {
       await updateWorkflowProgress({ voice_review_completed: true });
       return checkpoint.audioFindings;
     };
-    if (!originalResult || !dubbedResult) throw new Error('Both source and dubbed transcripts are required for QA.');
+    if (!originalResult || !dubbedResult) throw new Error('A transcript for both the source and dub is required for QA.');
     let aiFindings: AudioFinding[];
     const [, findings] = await Promise.all([
       runTranscriptReview(originalResult, dubbedResult),
@@ -1068,8 +987,6 @@ export async function POST(request: Request) {
       originalTranscript: originalResult.transcript, dubbedTranscript: dubbedResult.transcript,
       originalTranscriptionEngine: originalResult.engine,
       dubbedTranscriptionEngine: dubbedResult.engine,
-      dubSubtitleTranscript: generatedBySarvam ? dubbedScriptResult?.transcript || '' : '',
-      dubSubtitleSegments: generatedBySarvam ? dubbedScriptResult?.segments || [] : [],
       backTranslation, findings: combinedFindings,
       transcriptCrossCheckAvailable,
       transcriptCrossCheckError,

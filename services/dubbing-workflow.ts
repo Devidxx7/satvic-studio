@@ -89,7 +89,7 @@ async function startSarvam(input: GeneratedJobInput) {
   if (!blob) throw new Error('The uploaded source video could not be found in Blob storage.');
   const createdResponse = await fetch(`${SARVAM}/jobs`, {
     method: 'POST', headers: { 'api-subscription-key': key, 'content-type': 'application/json' },
-    body: JSON.stringify({ src_lang: lang[input.sourceLanguage], target_langs: [lang[input.targetLanguage]], export_options: ['video', 'srt'], voice_cloning: true, num_speakers: input.numSpeakers, register: 'modern-colloquial', job_name: input.projectName.slice(0, 120) || input.originalName, editor_flow: false }),
+    body: JSON.stringify({ src_lang: lang[input.sourceLanguage], target_langs: [lang[input.targetLanguage]], export_options: ['video'], voice_cloning: true, num_speakers: input.numSpeakers, register: 'modern-colloquial', job_name: input.projectName.slice(0, 120) || input.originalName, editor_flow: false }),
   });
   const created = await createdResponse.json().catch(() => ({}));
   if (!createdResponse.ok) throw new Error(`Sarvam could not create the dubbing job (${createdResponse.status}): ${created.message || created.detail || 'Unknown error'}`);
@@ -126,38 +126,9 @@ async function checkSarvam(jobId: string) {
   if (!exportResponse.ok) throw new Error(`Sarvam export status returned ${exportResponse.status}.`);
   const exports = exportBody.data?.exports || [];
   const video = exports.find((item: Json) => item.export_type === 'video' && item.status === 'completed' && !item.is_stale);
-  const subtitles = exports.find((item: Json) => item.export_type === 'srt' && item.status === 'completed' && !item.is_stale);
   const failedVideo = exports.find((item: Json) => item.export_type === 'video' && item.status === 'failed');
   if (failedVideo) throw new Error(`Sarvam could not render the dubbed video: ${failedVideo.error_message || 'No export error detail was returned.'}`);
-  const failedSrt = exports.find((item: Json) => item.export_type === 'srt' && item.status === 'failed');
-  if (failedSrt) throw new Error(`Sarvam could not generate the dubbed SRT transcript: ${failedSrt.error_message || 'No export error detail was returned.'}`);
-  const srtPending = exports.find((item: Json) => item.export_type === 'srt' && ['in_progress', 'queued', 'pending'].includes(String(item.status)));
-  if (!subtitles) {
-    if (!srtPending) {
-      await fetch(`${SARVAM}/jobs/${encodeURIComponent(jobId)}/export`, {
-        method: 'POST',
-        headers: { 'api-subscription-key': key, 'content-type': 'application/json' },
-        body: JSON.stringify({ export_type: 'srt' }),
-      }).catch(() => null);
-    }
-    return { ready: false, progress: 92, step: 'Sarvam is preparing the dubbed SRT transcript export' };
-  }
-  return video?.download_url ? { ready: true, downloadUrl: video.download_url, subtitleDownloadUrl: subtitles.download_url, progress: 100, step: 'Dub and SRT transcript are ready; starting QA' } : { ready: false, progress: 90, step: 'Sarvam is rendering the dubbed video export' };
-}
-
-async function downloadSubtitle(downloadUrl: string | null) {
-  'use step';
-  if (!downloadUrl) return null;
-  try {
-    const response = await fetch(downloadUrl, { cache: 'no-store', signal: AbortSignal.timeout(60_000) });
-    if (!response.ok) throw new Error(`SRT download returned HTTP ${response.status}.`);
-    const text = await response.text();
-    if (!text.includes('-->') || text.length > 2_000_000) throw new Error('The downloaded dubbed SRT is empty or invalid.');
-    return text;
-  } catch (error) {
-    console.error('[dubbing-workflow] Could not download a usable Sarvam SRT export.', error);
-    return null;
-  }
+  return video?.download_url ? { ready: true, downloadUrl: video.download_url, progress: 100, step: 'Dub is ready; starting transcript and audio QA' } : { ready: false, progress: 90, step: 'Sarvam is rendering the dubbed video export' };
 }
 
 async function saveDub(downloadUrl: string, userId: string, channelId: ChannelId, jobId: string) {
@@ -168,7 +139,7 @@ async function saveDub(downloadUrl: string, userId: string, channelId: ChannelId
   return blob.url;
 }
 
-async function runQaAttempt(input: JobInput, dubbedBlobUrl: string, dubbedSubtitleSrt: string | null, reviewRunId?: string) {
+async function runQaAttempt(input: JobInput, dubbedBlobUrl: string, reviewRunId?: string) {
   'use step';
   const appUrl = appBaseUrl();
   if (!appUrl) throw new Error('APP_BASE_URL is missing. Set it to your deployed Vercel URL so the workflow can start QA.');
@@ -179,7 +150,7 @@ async function runQaAttempt(input: JobInput, dubbedBlobUrl: string, dubbedSubtit
   try {
     response = await fetch(`${appUrl}/api/analyze`, {
       method: 'POST', headers,
-      body: JSON.stringify({ originalBlobUrl: input.originalBlobUrl, dubbedBlobUrl, dubbedSubtitleSrt, generatedBySarvam: true, reviewOnly: Boolean(reviewRunId), reviewRunId, originalName: input.originalName, projectName: input.projectName, sourceLanguage: input.sourceLanguage, targetLanguage: input.targetLanguage, channelId: input.channelId, historyJobId: input.dbJobId, userId: input.userId, notificationEmail: input.notificationEmail }),
+      body: JSON.stringify({ originalBlobUrl: input.originalBlobUrl, dubbedBlobUrl, generatedBySarvam: true, reviewOnly: Boolean(reviewRunId), reviewRunId, originalName: input.originalName, projectName: input.projectName, sourceLanguage: input.sourceLanguage, targetLanguage: input.targetLanguage, channelId: input.channelId, historyJobId: input.dbJobId, userId: input.userId, notificationEmail: input.notificationEmail }),
       signal: AbortSignal.timeout(285_000),
     });
   } catch (error) {
@@ -216,11 +187,11 @@ async function runQaAttempt(input: JobInput, dubbedBlobUrl: string, dubbedSubtit
   return { reportBlobUrl, dubbedBlobUrl, issueCount: Array.isArray(body.findings) ? body.findings.length : 0, reviewComplete, voiceReviewComplete: body.audioReviewCompleted === true, transcriptReviewComplete: body.transcriptCrossCheckAvailable === true, reviewWarning };
 }
 
-async function runQa(input: JobInput, dubbedBlobUrl: string, dubbedSubtitleSrt: string | null, reviewRunId?: string) {
+async function runQa(input: JobInput, dubbedBlobUrl: string, reviewRunId?: string) {
   // Timed-out QA resumes saved checkpoints; explicit reruns reuse stored transcripts without new Saaras jobs.
   const maxResumeAttempts = 40;
   for (let attempt = 1; attempt <= maxResumeAttempts; attempt += 1) {
-    const result = await runQaAttempt(input, dubbedBlobUrl, dubbedSubtitleSrt, reviewRunId);
+    const result = await runQaAttempt(input, dubbedBlobUrl, reviewRunId);
     if (!('jobError' in result) || typeof result.jobError !== 'string') return result;
     const canResumeSarvam = /Sarvam transcription job .+ is still processing/i.test(result.jobError);
     const canResumeCheckpoint = /QA did not finish within Vercel|QA reached Vercel|QA checkpoint retry:/i.test(result.jobError);
@@ -271,14 +242,11 @@ export async function generateAndReview(input: GeneratedJobInput) {
     }
     if (!current.ready || !current.downloadUrl) throw new Error('Sarvam has not finished the dubbing export within 12 hours.');
     logPhase('sarvam-dub-and-export', { statusChecks: pollCount });
-    const [dubbedBlobUrl, dubbedSubtitleSrt] = await Promise.all([
-      saveDub(current.downloadUrl, input.userId, input.channelId, input.dbJobId),
-      downloadSubtitle('subtitleDownloadUrl' in current ? current.subtitleDownloadUrl || null : null),
-    ]);
+    const dubbedBlobUrl = await saveDub(current.downloadUrl, input.userId, input.channelId, input.dbJobId);
     savedDubbedBlobUrl = dubbedBlobUrl;
     await updateHistory(input, { dubbed_blob_url: dubbedBlobUrl, status: 'running', workflow_stage: 'dubbing_complete', error_message: null });
     logPhase('store-dub-video');
-    const result = await runQa(input, dubbedBlobUrl, dubbedSubtitleSrt);
+    const result = await runQa(input, dubbedBlobUrl);
     logPhase('qa-and-report-storage');
     console.info(`[dubbing-workflow] job=${input.dbJobId} totalDurationMs=${Date.now() - workflowStartedAt}`);
     if ('jobError' in result && typeof result.jobError === 'string') {
@@ -303,8 +271,8 @@ export async function retryQualityReview(input: JobInput & { dubbedBlobUrl: stri
   const reviewRunId = crypto.randomUUID();
   await updateHistory(input, { status: 'running', workflow_stage: 'gemini_voice_review', voice_review_completed: false, transcript_review_completed: false, error_message: null });
   try {
-    await sendJobEmail(input, 'started', 'QA is being rerun using the saved Sarvam dub and Saaras transcripts. The video will not be dubbed or transcribed again.');
-    const result = await runQa(input, input.dubbedBlobUrl, null, reviewRunId);
+    await sendJobEmail(input, 'started', 'QA is being rerun using the saved Sarvam dub and transcripts. The video will not be dubbed or transcribed again.');
+    const result = await runQa(input, input.dubbedBlobUrl, reviewRunId);
     if ('jobError' in result && typeof result.jobError === 'string') {
       await updateHistory(input, { dubbed_blob_url: input.dubbedBlobUrl, status: 'failed', error_message: result.jobError });
       await sendJobEmail(input, 'failed', result.jobError);
