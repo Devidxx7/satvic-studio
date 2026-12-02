@@ -160,3 +160,36 @@ AI audio review can miss errors or mishear speech. Findings are model estimates,
 ## Local data and keys
 
 Video and report history is tied to the signed-in Supabase account. The server temporarily extracts compressed audio for Gemini and deletes the temporary files after analysis. Source and dub audio are sent to the configured Sarvam and Gemini APIs. Check those providers' account terms and quotas. `.env.local` is ignored by Git; never commit or share API keys.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Where processing happens today
+In production, the app’s own server-side work runs on Vercel. The actual dubbing, speech recognition and AI review are performed by external services. I found no Google Cloud Storage or Cloud Run processing path in the application code, and no Whisper integration.
+
+Stage	What happens and where
+1. Preflight	The browser checks the video duration, then calls a Vercel API route. That route checks sign-in, storage capacity and provider configuration; it also sends Gemini a small readiness request. It does
