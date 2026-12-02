@@ -416,8 +416,8 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 .app-shell .tabs .tab-dot { background: #5950CC; }
 .app-shell .status-pill.ready { background: #e6f1e5; color: #386841; }
 .app-shell .status-pill.ready i { background: #3f7848; }
-.app-shell .status-pill.mistake, .app-shell .status-pill.mistake i { background: #fbefed; color: #a34239; }
-.app-shell .status-pill.mistake i { background: #b94a40; }
+.app-shell .status-pill.mistake { background: #f0efff; color: #5950cc; }
+.app-shell .status-pill.mistake i { background: #5950cc; }
 .app-shell .issue-count.issue-hot { background: #f0efff; }
 .app-shell .queue-count { background: #f0efff; color: #5950CC; }
 .app-shell.dashboard-home-shell .sidebar { display: none; }
@@ -969,7 +969,7 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 .app-shell.product-satvic-fluid .detail-topline .status-pill,
 .app-shell.product-satvic-fluid .detail-topline .status-pill.needs-review { border-color: #e3e3df; background: #f5f5f3; color: #4d4e48; }
 .app-shell.product-satvic-fluid .detail-topline .status-pill.ready { border-color: #d7e8d5; background: #e6f1e5; color: #315f39; }
-.app-shell.product-satvic-fluid .detail-topline .status-pill.mistake { border-color: #efd1cd; background: #fbefed; color: #a34239; }
+.app-shell.product-satvic-fluid .detail-topline .status-pill.mistake { border-color: #d8d4ff; background: #f0efff; color: #4540a8; }
 .app-shell.product-satvic-fluid .detail-topline .status-pill i { background: #777872; }
 .app-shell.product-satvic-fluid .detail-topline .status-pill.ready i { background: #356f40; }
 .app-shell.product-satvic-fluid .detail-modal,
@@ -1007,8 +1007,8 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 .app-shell.product-satvic-fluid .status-pill.needs-review i { background: #5950cc; }
 .app-shell.product-satvic-fluid .status-pill.ready { background: #e6f1e5; color: #315f39; }
 .app-shell.product-satvic-fluid .status-pill.ready i { background: #356f40; }
-.app-shell.product-satvic-fluid .status-pill.mistake { background: #fbefed; color: #a34239; }
-.app-shell.product-satvic-fluid .status-pill.mistake i { background: #b94a40; }
+.app-shell.product-satvic-fluid .status-pill.mistake { background: #f0efff; color: #5950cc; }
+.app-shell.product-satvic-fluid .status-pill.mistake i { background: #5950cc; }
 .app-shell.product-satvic-fluid .project-row:has(.status-pill.ready) .project-issues { color: #356f40; }
 .app-shell.product-satvic-fluid .job-failure { display: flex; align-items: flex-start; gap: 11px; margin: 10px 0 16px; padding: 14px 16px; border: 1px solid #f0d9d7; border-radius: 12px; background: #fdf6f5; color: #b94b4b; }
 .app-shell.product-satvic-fluid .failed-dub-available{display:grid;gap:10px;margin:12px 0 18px;padding:14px;border:1px solid #dfe7df;border-radius:12px;background:#f8faf7}
@@ -1079,7 +1079,7 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 .spotlight-result-copy>small i{font-style:normal;color:#c5c7c1}
 .spotlight-status{flex:none;padding:5px 8px;border-radius:20px;background:#f2f3f1;color:#85877f;font-size:8px;white-space:nowrap}
 .spotlight-status.needs-review{background:#f0efff;color:#5950cc}
-.spotlight-status.mistake{background:#fbefed;color:#a34239}
+.spotlight-status.mistake{background:#f0efff;color:#5950cc}
 .spotlight-status.in-progress{background:#eee7f8;color:#7551a4}
 .spotlight-status.ready{background:#edf4ed;color:#5e8563}
 .spotlight-status.failed{background:#fbefed;color:#b56d62}
@@ -1320,6 +1320,7 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 .app-shell .folder-library-card .folder-library-metric b{color:var(--studio-accent-deep,#355442);font:700 10px/1 "Matter"}
 .app-shell .folder-library-card .folder-library-metrics small{color:var(--studio-body,#657465);font-size:9px;letter-spacing:0;text-transform:none}
 .app-shell .folder-library-card .folder-library-status{border-color:color-mix(in srgb,var(--studio-accent,#66806a) 17%,var(--studio-line,#e7ebe5));background:color-mix(in srgb,var(--studio-accent,#66806a) 6%,var(--studio-canvas,#fbfcfa));color:var(--studio-accent-deep,#355442)}
+.app-shell .folder-library-card .folder-library-status.mistake{border-color:#d8d4ff;background:#f0efff;color:#5950cc}
 .app-shell .folder-library-card:hover .folder-library-status:not(.failed){border-color:color-mix(in srgb,var(--studio-accent,#66806a) 30%,var(--studio-line,#e7ebe5));background:color-mix(in srgb,var(--studio-accent,#66806a) 13%,#fff)}
 .app-shell .folder-library-card .folder-library-status b{color:inherit;font:700 10px/1 "Matter"}
 .app-shell .folder-library-card .folder-library-status small{color:inherit}
@@ -1643,7 +1644,7 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
   --map-state-neutral:#30363d;
   --map-state-stroke:#0d1117;
   --map-state-selected:var(--studio-accent);
-  --map-status-mistake:#c84b43;
+  --map-status-mistake:#8179e8;
   --map-status-failed:#8f4844;
   --map-status-processing:#665184;
   --map-status-ready:#3f7848;
@@ -1678,6 +1679,7 @@ body:has(.app-shell.product-satvic-fluid[data-mode=dark]){background-color:#0d11
 .app-shell.product-satvic-fluid[data-mode=dark] .folder-library-card .folder-library-metric small{color:var(--studio-dark-muted)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .folder-library-card .folder-library-metric b{color:var(--studio-accent)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .folder-library-card .folder-library-status{border-color:var(--studio-dark-border)!important;background:color-mix(in srgb,var(--studio-accent) 10%,var(--studio-dark-raised))!important;color:var(--studio-dark-text)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .folder-library-card .folder-library-status.mistake{border-color:#484174!important;background:#302b57!important;color:#c6c2ff!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .folder-library-card:hover{border-color:color-mix(in srgb,var(--studio-accent) 48%,var(--studio-dark-border))!important;background:color-mix(in srgb,var(--studio-accent) 17%,var(--studio-dark-raised))!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .folder-library-card:hover .folder-library-status:not(.failed){border-color:color-mix(in srgb,var(--studio-accent) 36%,var(--studio-dark-border))!important;background:color-mix(in srgb,var(--studio-accent) 20%,var(--studio-dark-raised))!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .folder-library-card .folder-library-status.failed{background:#3d2326!important;color:#ff7b72!important}
@@ -1689,7 +1691,8 @@ body:has(.app-shell.product-satvic-fluid[data-mode=dark]){background-color:#0d11
 .app-shell.product-satvic-fluid[data-mode=dark] .primary-btn:hover,.app-shell.product-satvic-fluid[data-mode=dark] .hero-button:hover{background:var(--studio-accent-deep)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .status-pill.ready{border-color:#28633b!important;background:#173624!important;color:#7ee787!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .status-pill.ready i{background:#3fb950!important}
-.app-shell.product-satvic-fluid[data-mode=dark] .status-pill.mistake{background:#3d2326!important;color:#ff7b72!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .status-pill.mistake{background:#302b57!important;color:#c6c2ff!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .status-pill.mistake i{background:#938aff!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .status-pill.needs-review{background:#3a2f1e!important;color:#e3b341!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .status-pill.failed{background:#3d2326!important;color:#ff7b72!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .status-pill.in-progress{background:#302444!important;color:#d2a8ff!important}

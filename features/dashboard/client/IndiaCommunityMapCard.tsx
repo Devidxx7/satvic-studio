@@ -13,7 +13,7 @@ export type IndiaMapProject = {
 
 const neutralState = 'var(--map-state-neutral, #dfe3df)';
 const statusColors = {
-  mistake: 'var(--map-status-mistake, #c84b43)',
+  mistake: 'var(--map-status-mistake, #5950cc)',
   failed: 'var(--map-status-failed, #8f4844)',
   processing: 'var(--map-status-processing, #8b68b8)',
   ready: 'var(--map-status-ready, #8fae92)',
