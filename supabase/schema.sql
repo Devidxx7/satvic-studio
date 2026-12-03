@@ -96,6 +96,7 @@ create table if not exists public.qa_jobs (
   workflow_stage text,
   voice_review_completed boolean not null default false,
   transcript_review_completed boolean not null default false,
+  user_reviewed boolean not null default false,
   issue_count integer not null default 0,
   error_message text,
   created_at timestamptz not null default now(),
@@ -152,9 +153,6 @@ update public.qa_jobs jobs set video_type = folders.video_type
 from public.qa_folders folders
 where jobs.folder_id = folders.id and jobs.video_type is null;
 create index if not exists qa_jobs_user_type_updated_idx on public.qa_jobs (user_id, video_type, updated_at desc);
-alter table public.qa_folders add column if not exists feedback_form_url text;
-alter table public.qa_folders add column if not exists feedback_sheet_url text;
-
 drop index if exists public.qa_folders_user_name_idx;
 create unique index if not exists qa_folders_user_channel_name_idx on public.qa_folders (user_id, channel_id, lower(name));
 create unique index if not exists qa_folders_id_user_channel_idx on public.qa_folders (id, user_id, channel_id);

@@ -1007,6 +1007,10 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 .app-shell.product-satvic-fluid .status-pill.needs-review i { background: #5950cc; }
 .app-shell.product-satvic-fluid .status-pill.ready { background: #e6f1e5; color: #315f39; }
 .app-shell.product-satvic-fluid .status-pill.ready i { background: #356f40; }
+.app-shell.product-satvic-fluid .status-pill.no-mistake { background: #fff4c9; color: #806524; }
+.app-shell.product-satvic-fluid .status-pill.no-mistake i { background: #c59a32; }
+.app-shell.product-satvic-fluid .status-pill.reviewed { background: #e6f1e5; color: #315f39; }
+.app-shell.product-satvic-fluid .status-pill.reviewed i { background: #356f40; }
 .app-shell.product-satvic-fluid .status-pill.mistake { background: #f0efff; color: #5950cc; }
 .app-shell.product-satvic-fluid .status-pill.mistake i { background: #5950cc; }
 .app-shell.product-satvic-fluid .project-row:has(.status-pill.ready) .project-issues { color: #356f40; }
@@ -1038,6 +1042,8 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 .app-shell.product-satvic-fluid .project-actions-menu { position: absolute; z-index: 20; top: calc(100% + 3px); right: 0; display: grid; width: 205px; gap: 3px; padding: 6px; border: 1px solid #e4e4e0; border-radius: 11px; background: #fff; box-shadow: 0 10px 28px #20211f1c; }
 .app-shell.product-satvic-fluid .project-actions-menu button { display: flex; min-height: 34px; align-items: center; gap: 8px; padding: 0 9px; border: 0; border-radius: 7px; background: transparent; color: #454640; text-align: left; font: 400 12px/1.3 "Matter"; cursor: pointer; }
 .app-shell.product-satvic-fluid .project-actions-menu button:hover { background: #f4f4f2; }
+.app-shell.product-satvic-fluid .project-actions-menu .project-ready-option { color: #386841; }
+.app-shell.product-satvic-fluid .project-actions-menu button:disabled { opacity: .55; cursor: wait; }
 .app-shell.product-satvic-fluid .project-actions-menu p { margin: 4px 7px 5px; color: #555650; font: 400 11px/1.45 "Matter"; }
 .app-shell.product-satvic-fluid .project-actions-menu .project-delete-option { color: #5950cc; }
 .app-shell.product-satvic-fluid .project-actions-menu .project-delete-confirm { background: #5950cc; color: #fff; }
@@ -1082,6 +1088,8 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 .spotlight-status.mistake{background:#f0efff;color:#5950cc}
 .spotlight-status.in-progress{background:#eee7f8;color:#7551a4}
 .spotlight-status.ready{background:#edf4ed;color:#5e8563}
+.spotlight-status.no-mistake{background:#fff4c9;color:#806524}
+.spotlight-status.reviewed{background:#edf4ed;color:#3f7848}
 .spotlight-status.failed{background:#fbefed;color:#b56d62}
 .spotlight-result-arrow{flex:none;color:#b3b7ae}
 .spotlight-empty{min-height:150px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:#a5a89f}
@@ -1188,74 +1196,30 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 .app-shell .folder-overview-grid .community-map-filter-note button{border:0;background:transparent;color:#73786f;font:500 10px/1 "Matter";cursor:pointer}
 .app-shell .folder-overview-grid .community-map-filter-note button:hover{color:#355442;text-decoration:underline}
 .app-shell .folder-overview-empty{min-height:370px;border:1px solid #e9ece7;border-radius:16px;background:#fff;box-shadow:0 2px 9px #22251f04}
-.app-shell .feedback-calendar-card{--feedback-accent:var(--studio-accent,#705c99);--feedback-accent-deep:var(--studio-accent-deep,#59467e);--feedback-soft:var(--studio-soft,#f0ecf7);--feedback-line:var(--studio-line,#e9e2f1);display:flex;min-width:0;min-height:370px;flex-direction:column;padding:18px 19px;border:1px solid #e9ece7;border-radius:16px;background:#fff;box-shadow:0 2px 9px #22251f04}
-.app-shell .feedback-card-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.app-shell .feedback-card-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
-.app-shell .feedback-card-title{display:flex;min-width:0;align-items:center;gap:10px}
-.app-shell .feedback-card-icon{display:grid;width:34px;height:34px;flex:none;place-items:center;border-radius:10px;background:var(--feedback-soft);color:var(--feedback-accent)}
-.app-shell .feedback-card-title>div{display:grid;gap:3px}
-.app-shell .feedback-card-kicker{color:#90938b;font:600 8px/1.2 "Matter";letter-spacing:1.05px}
-.app-shell .feedback-card-title h2{margin:0;color:#30342f;font:500 15px/1.2 "Matter"}
-.app-shell .feedback-response-count{padding:6px 9px;border-radius:20px;background:var(--feedback-soft);color:var(--feedback-deep);font:500 9px "Matter";white-space:nowrap}
-.app-shell .feedback-form-link{display:inline-flex;min-height:29px;align-items:center;justify-content:center;gap:5px;padding:0 8px;border:1px solid var(--feedback-line);border-radius:8px;background:var(--feedback-soft);color:var(--feedback-deep);font:500 8px "Matter";text-decoration:none;white-space:nowrap}
-.app-shell .feedback-form-link:hover{border-color:var(--feedback-accent);background:var(--feedback-soft)}
-.app-shell .feedback-calendar-toolbar{display:flex;align-items:center;justify-content:space-between;margin:20px 0 9px;padding:0 3px}
-.app-shell .feedback-calendar-toolbar>b{color:#393d37;font:500 12px "Matter"}
-.app-shell .feedback-calendar-toolbar>button,.app-shell .feedback-back-button{display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border:1px solid #e8eae6;border-radius:8px;background:#fff;color:#72786f;cursor:pointer}
-.app-shell .feedback-calendar-toolbar>button:hover,.app-shell .feedback-back-button:hover{border-color:var(--feedback-accent);background:var(--feedback-soft);color:var(--feedback-accent-deep)}
-.app-shell .feedback-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;align-content:start}
-.app-shell .feedback-weekday{display:grid;height:22px;place-items:center;color:#a0a39c;font:500 8px "Matter"}
-.app-shell .feedback-day-spacer{min-height:34px}
-.app-shell .feedback-day{position:relative;display:flex;min-width:0;min-height:34px;align-items:center;justify-content:center;border:1px solid transparent;border-radius:8px;background:#f8f9f7;color:#5e635b;font:400 10px "Matter";cursor:pointer;transition:background .15s,border-color .15s,transform .15s}
-.app-shell .feedback-day:hover{transform:translateY(-1px);border-color:var(--feedback-line);background:var(--feedback-soft)}
-.app-shell .feedback-day.today{border-color:#d9dcd6;color:#30342f;font-weight:600}
-.app-shell .feedback-day.has-feedback{border-color:var(--feedback-accent);background:var(--feedback-accent);color:#fff;font-weight:600;box-shadow:0 3px 8px var(--studio-shadow,#705c9920)}
-.app-shell .feedback-day.has-feedback:hover{background:var(--feedback-accent-deep)}
-.app-shell .feedback-day>i{position:absolute;top:2px;right:3px;min-width:11px;height:11px;padding:0 2px;border-radius:7px;background:#fff;color:var(--feedback-accent-deep);font:600 7px/11px "Matter";font-style:normal;text-align:center}
-.app-shell .feedback-calendar-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding-top:12px;color:#898e85}
-.app-shell .feedback-calendar-footer>span{display:flex;align-items:center;gap:6px;font:400 9px "Matter";white-space:nowrap}
-.app-shell .feedback-calendar-footer>span>i{width:8px;height:8px;border-radius:3px;background:var(--feedback-accent)}
-.app-shell .feedback-calendar-footer>small{color:#999e95;font:400 8px "Matter";text-align:right}
-.app-shell .feedback-connect-hint{display:flex;align-items:center;gap:7px;margin-top:9px;padding-top:9px;border-top:1px solid #f0f1ee;color:#969b92;font:400 9px "Matter"}
-.app-shell .feedback-connect-hint svg{flex:none;color:var(--feedback-accent)}
-.app-shell .feedback-sheet-help{color:#8f958b;font:400 8px/1.45 "Matter"}
-.app-shell .feedback-load-error{align-items:flex-start;color:#a8564f;line-height:1.4}
-.app-shell .feedback-load-error svg{margin-top:1px;color:#a8564f}
-.app-shell .feedback-load-error button{margin-left:auto;border:0;background:transparent;color:var(--feedback-accent-deep);font:500 8px "Matter";cursor:pointer}
-.app-shell .feedback-spin{animation:feedback-spin .9s linear infinite}
-@keyframes feedback-spin{to{transform:rotate(360deg)}}
-.app-shell .feedback-back-button{width:auto;gap:5px;padding:0 8px;font:500 9px "Matter"}
-.app-shell .feedback-form-edit{display:grid;width:27px;height:27px;place-items:center;border:1px solid #e7e9e4;border-radius:8px;background:#fff;color:#777d73;cursor:pointer}
-.app-shell .feedback-form-edit:hover{border-color:var(--feedback-accent);background:var(--feedback-soft);color:var(--feedback-deep)}
-.app-shell .feedback-form-settings{display:grid;gap:10px;margin-top:14px;padding:12px;border:1px solid var(--feedback-line);border-radius:10px;background:var(--feedback-soft)}
-.app-shell .feedback-form-settings-heading{display:flex;align-items:center;justify-content:space-between;color:#41443e;font:500 10px "Matter"}
-.app-shell .feedback-form-settings-heading button{display:grid;width:24px;height:24px;place-items:center;border:0;border-radius:6px;background:transparent;color:#777d73;cursor:pointer}
-.app-shell .feedback-form-settings>label{display:grid;gap:5px;color:#777d73;font:500 9px "Matter"}
-.app-shell .feedback-form-settings input{width:100%;min-height:34px;padding:0 9px;border:1px solid #e2e4df;border-radius:7px;outline:0;background:#fff;color:#41443e;font:400 9px "Matter"}
-.app-shell .feedback-form-settings input:focus{border-color:var(--feedback-accent);box-shadow:0 0 0 3px var(--studio-shadow,#705c9920)}
-.app-shell .feedback-form-settings>p{margin:0;color:#b44f48;font:400 9px/1.4 "Matter"}
-.app-shell .feedback-form-settings-actions{display:flex;align-items:center;justify-content:flex-end;gap:7px}
-.app-shell .feedback-form-settings-actions button{min-height:29px;padding:0 10px;border:1px solid var(--feedback-accent);border-radius:7px;background:var(--feedback-accent);color:#fff;font:500 9px "Matter";cursor:pointer}
-.app-shell .feedback-form-settings-actions button.feedback-remove-form{margin-right:auto;border-color:#e8e9e5;background:#fff;color:#777d73}
-.app-shell .feedback-form-settings-actions button:disabled{opacity:.55;cursor:wait}
-.app-shell .feedback-day-view{display:flex;min-height:0;flex:1;flex-direction:column;margin-top:16px}
-.app-shell .feedback-day-heading h3{margin:5px 0 3px;color:#343832;font:500 16px "Matter"}
-.app-shell .feedback-day-heading p{margin:0;color:#898e85;font:400 9px "Matter"}
-.app-shell .feedback-entry-list{display:grid;gap:8px;overflow:auto;margin-top:12px;padding-right:3px}
-.app-shell .feedback-entry{padding:11px;border:1px solid var(--feedback-line);border-radius:10px;background:var(--feedback-soft)}
-.app-shell .feedback-entry-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:7px;margin-bottom:10px;color:var(--feedback-deep);font:500 10px "Matter"}
-.app-shell .feedback-entry-meta>span{display:flex;align-items:center;gap:4px}
-.app-shell .feedback-entry-field{display:grid;gap:3px;margin-top:7px}
-.app-shell .feedback-entry-field small,.app-shell .feedback-respondent{color:#858a81;font:400 9px "Matter"}
-.app-shell .feedback-entry-field b{color:#41453f;font:500 12px/1.45 "Matter";overflow-wrap:anywhere}
-.app-shell .feedback-entry-note{margin:8px 0 0;color:#6e746b;font:400 10px/1.5 "Matter";overflow-wrap:anywhere}
-.app-shell .feedback-entry-actions{display:flex;justify-content:flex-end;margin-top:10px;padding-top:9px;border-top:1px solid var(--feedback-line)}
-.app-shell .feedback-entry-actions button{display:inline-flex;min-height:32px;align-items:center;justify-content:center;gap:6px;padding:0 11px;border:1px solid var(--feedback-line);border-radius:8px;background:var(--feedback-soft);color:var(--feedback-deep);font:500 10px "Matter";cursor:pointer;transition:background .15s,border-color .15s}
-.app-shell .feedback-entry-actions button:hover{border-color:var(--feedback-accent);background:var(--feedback-soft)}
-.app-shell .feedback-entry-actions button:disabled{opacity:.5;cursor:not-allowed}
-.app-shell .feedback-action-error{margin:8px 0;padding:9px 11px;border:1px solid #ead7d4;border-radius:8px;background:#fff8f7;color:#934f48;font:400 9px/1.4 "Matter"}
-.app-shell .feedback-respondent{display:block;margin-top:9px}
-.app-shell .feedback-empty-day{display:flex;min-height:100px;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:#979c93;font:400 9px "Matter";text-align:center}
+.app-shell .folder-review-calendar{--review-accent:var(--studio-accent,#66806a);display:flex;min-width:0;min-height:370px;flex-direction:column;padding:18px 19px;border:1px solid #e9ece7;border-radius:16px;background:#fff;box-shadow:0 2px 9px #22251f04}
+.app-shell .folder-review-heading{display:flex;align-items:center;gap:10px}
+.app-shell .folder-review-icon{display:grid;width:34px;height:34px;flex:none;place-items:center;border-radius:10px;background:#edf4ef;color:var(--review-accent)}
+.app-shell .folder-review-heading>div{display:grid;min-width:0;gap:3px}
+.app-shell .folder-review-kicker{color:#90938b;font:600 8px/1.2 "Matter";letter-spacing:1.05px}
+.app-shell .folder-review-heading h2{margin:0;color:#30342f;font:500 15px/1.2 "Matter"}
+.app-shell .folder-review-count{display:grid;min-width:29px;height:29px;place-items:center;margin-left:auto;padding:0 7px;border-radius:18px;background:#fff4c9;color:#806524;font:600 11px "Matter"}
+.app-shell .folder-review-month{margin:17px 0 8px;color:#393d37;font:500 11px "Matter"}
+.app-shell .folder-review-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;align-content:start}
+.app-shell .folder-review-weekday{display:grid;height:18px;place-items:center;color:#a0a39c;font:500 8px "Matter"}
+.app-shell .folder-review-spacer{min-height:27px}
+.app-shell .folder-review-day{position:relative;display:grid;min-width:0;min-height:27px;place-items:center;border:1px solid transparent;border-radius:7px;background:#f8f9f7;color:#5e635b;font:400 9px "Matter"}
+.app-shell .folder-review-day.today{border-color:var(--review-accent);background:#edf4ef;color:#355442;font-weight:600}
+.app-shell .folder-review-day>i{position:absolute;top:-3px;right:-3px;min-width:13px;height:13px;padding:0 3px;border-radius:8px;background:#fff4c9;color:#806524;font:600 7px/13px "Matter";font-style:normal;text-align:center}
+.app-shell .folder-review-queue{display:flex;min-height:0;flex:1;flex-direction:column;margin-top:12px;padding-top:10px;border-top:1px solid #f0f1ee}
+.app-shell .folder-review-day-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#41443e;font:500 9px "Matter"}
+.app-shell .folder-review-day-heading>span{color:#898e85;font:400 8px "Matter"}
+.app-shell .folder-review-queue ul{display:grid;gap:5px;overflow:auto;margin:8px 0 0;padding:0 3px 0 0;list-style:none}
+.app-shell .folder-review-queue li{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid #edf0eb;border-radius:8px;background:#fafbf9}
+.app-shell .folder-review-queue li>span{display:grid;min-width:0;gap:3px}
+.app-shell .folder-review-queue li b{overflow:hidden;color:#41443e;font:500 9px "Matter";text-overflow:ellipsis;white-space:nowrap}
+.app-shell .folder-review-queue li small{color:#898e85;font:400 8px "Matter"}
+.app-shell .folder-review-queue li>i{flex:none;padding:4px 6px;border-radius:8px;background:#fff4c9;color:#806524;font:500 7px "Matter";font-style:normal}
+.app-shell .folder-review-empty{display:flex;min-height:55px;align-items:center;justify-content:center;gap:7px;color:#598b70;font:400 9px "Matter";text-align:center}
 .app-shell .folder-work-grid{margin-top:0}
 .app-shell .folder-work-grid .projects-panel>.panel-heading{display:flex;align-items:center;justify-content:space-between;gap:18px}
 .app-shell .folder-project-search{width:300px;min-width:280px;min-height:40px;flex:0 1 340px;padding:0 12px;gap:10px}
@@ -1264,7 +1228,7 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 .app-shell .folder-work-grid .project-toolbar .tabs{width:100%}
 @media(max-width:560px){.app-shell .folder-work-grid .projects-panel>.panel-heading{align-items:stretch;flex-direction:column}.app-shell .folder-project-search{width:100%;min-width:0;flex:auto}.app-shell .folder-work-grid .project-toolbar .tabs{overflow-x:auto}}
 @media(max-width:900px){.app-shell .folder-overview-grid{grid-template-columns:minmax(270px,.9fr) minmax(0,1.1fr)}}
-@media(max-width:700px){.app-shell .folder-overview-grid{grid-template-columns:1fr;gap:10px;margin-bottom:10px}.app-shell .folder-overview-grid .community-map-global{min-height:340px;padding:15px}.app-shell .folder-overview-grid .community-map-content{grid-template-columns:minmax(0,1.1fr) minmax(130px,.9fr)}.app-shell .folder-overview-grid .community-map-canvas{min-height:245px}.app-shell .folder-overview-empty{min-height:250px}.app-shell .feedback-calendar-card{min-height:340px;padding:15px}.app-shell .feedback-calendar-grid{gap:4px}.app-shell .feedback-day,.app-shell .feedback-day-spacer{min-height:36px}}
+@media(max-width:700px){.app-shell .folder-overview-grid{grid-template-columns:1fr;gap:10px;margin-bottom:10px}.app-shell .folder-overview-grid .community-map-global{min-height:340px;padding:15px}.app-shell .folder-overview-grid .community-map-content{grid-template-columns:minmax(0,1.1fr) minmax(130px,.9fr)}.app-shell .folder-overview-grid .community-map-canvas{min-height:245px}.app-shell .folder-overview-empty{min-height:250px}.app-shell .folder-review-calendar{min-height:340px;padding:15px}}
 .app-shell .welcome-actions{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex:none}
 .app-shell.product-satvic-fluid .welcome-actions > .primary-btn{min-height:44px;height:44px;padding:0 16px;gap:9px;font-size:12px;line-height:1}
 .app-shell.product-satvic-fluid .welcome-actions > .primary-btn .sarvam-mark-wrap{width:25px;height:25px}
@@ -1645,9 +1609,10 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
   --map-state-stroke:#0d1117;
   --map-state-selected:var(--studio-accent);
   --map-status-mistake:#8179e8;
-  --map-status-failed:#8f4844;
+  --map-status-failed:#f0a09b;
   --map-status-processing:#665184;
-  --map-status-ready:#3f7848;
+  --map-status-ready:#3fb950;
+  --map-status-no-mistake:#f2d675;
   background:var(--studio-dark-bg);
   color:var(--studio-dark-text);
 }
@@ -1657,23 +1622,23 @@ body:has(.app-shell.product-satvic-fluid[data-mode=dark]){background-color:#0d11
 .app-shell.product-satvic-fluid[data-mode=dark] :is(.sidebar,.product-rail,.product-drawer){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-sidebar)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] :is(.main-area,.topbar){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-bg)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .main-area{background:linear-gradient(145deg,#0f141b 0%,#0d1117 70%)!important}
-.app-shell.product-satvic-fluid[data-mode=dark] :is(.panel,.metric-card,.tip-card,.account-menu,[class$="-panel"],[class$="-card"],[class$="-modal"],[class$="-dropdown"],[class$="-table-wrap"],.notification-card,.notification-dashboard,.project-table,.cost-project-table,.qa-flow,.folder-type-column,.folder-overview-empty,.report-page-content,.detail-modal,.spotlight-panel,.community-map-canvas,.feedback-day-view,.transcript-details){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-surface)!important;box-shadow:none}
+.app-shell.product-satvic-fluid[data-mode=dark] :is(.panel,.metric-card,.tip-card,.account-menu,[class$="-panel"],[class$="-card"],[class$="-modal"],[class$="-dropdown"],[class$="-table-wrap"],.notification-card,.notification-dashboard,.project-table,.cost-project-table,.qa-flow,.folder-type-column,.folder-overview-empty,.report-page-content,.detail-modal,.spotlight-panel,.community-map-canvas,.transcript-details){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-surface)!important;box-shadow:none}
 .app-shell.product-satvic-fluid[data-mode=dark] :is(.content-wrap,.project-table-wrap,.project-table tbody,.cost-project-table tbody){background:transparent!important}
 .app-shell.product-satvic-fluid[data-mode=dark] :is(h1,h2,h3,h4,p,span,small,label,td,th,summary,button,a,b,strong,time,li){color:var(--studio-dark-text)!important}
-.app-shell.product-satvic-fluid[data-mode=dark] :is(.section-kicker,.eyebrow,.eyebrow-line,.welcome-subtitle,.nav-label,.nav-count,.breadcrumbs,.crumb-slash,.local-pill,.cost-workspace-caption,.cost-spend-meta,.cost-exchange-rate,.workspace-folders-heading>span,.folder-type-column header small,.folder-type-empty,.folder-library-empty,.project-table-name small,.project-created-cell,.detail-language,.detail-explain,.review-sub,.issue-copy>span,.issue-copy small,.list-footer,.empty-state,.metric-caption,.metric-context,.metric-change,.metric-foot,.project-language-chip,.project-issues,.feedback-card-kicker,.feedback-weekday,.feedback-calendar-footer,.feedback-connect-hint,.feedback-sheet-help,.feedback-respondent,.feedback-day-heading p,.feedback-entry-field small,.feedback-entry-note,.community-map-state-summary span,.community-map-attribution,.cost-detail-field,.cost-detail-field>span,.cost-rate-note,.cost-tech-list span,.notification-card-meta,.notification-empty){color:var(--studio-dark-muted)!important}
-.app-shell.product-satvic-fluid[data-mode=dark] :is(.sidebar,.product-rail,.product-drawer,.topbar,.panel,.metric-card,.tip-card,.account-menu,[class$="-panel"],[class$="-card"],[class$="-modal"],[class$="-dropdown"],[class$="-table-wrap"],.notification-card,.notification-dashboard,.project-table,.cost-project-table,.qa-flow,.folder-type-column,.folder-overview-empty,.report-page-content,.detail-modal,.spotlight-panel,.community-map-canvas,.feedback-day-view,.transcript-details){box-shadow:none}
-.app-shell.product-satvic-fluid[data-mode=dark] :is(input,select,textarea,.search-box,.filter-btn,.local-pill,.cost-duration-field,.rename-project-form,.feedback-form-settings){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-bg)!important;color:var(--studio-dark-text)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] :is(.section-kicker,.eyebrow,.eyebrow-line,.welcome-subtitle,.nav-label,.nav-count,.breadcrumbs,.crumb-slash,.local-pill,.cost-workspace-caption,.cost-spend-meta,.cost-exchange-rate,.workspace-folders-heading>span,.folder-type-column header small,.folder-type-empty,.folder-library-empty,.project-table-name small,.project-created-cell,.detail-language,.detail-explain,.review-sub,.issue-copy>span,.issue-copy small,.list-footer,.empty-state,.metric-caption,.metric-context,.metric-change,.metric-foot,.project-language-chip,.project-issues,.community-map-state-summary span,.community-map-attribution,.cost-detail-field,.cost-detail-field>span,.cost-rate-note,.cost-tech-list span,.notification-card-meta,.notification-empty){color:var(--studio-dark-muted)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] :is(.sidebar,.product-rail,.product-drawer,.topbar,.panel,.metric-card,.tip-card,.account-menu,[class$="-panel"],[class$="-card"],[class$="-modal"],[class$="-dropdown"],[class$="-table-wrap"],.notification-card,.notification-dashboard,.project-table,.cost-project-table,.qa-flow,.folder-type-column,.folder-overview-empty,.report-page-content,.detail-modal,.spotlight-panel,.community-map-canvas,.transcript-details){box-shadow:none}
+.app-shell.product-satvic-fluid[data-mode=dark] :is(input,select,textarea,.search-box,.filter-btn,.local-pill,.cost-duration-field,.rename-project-form){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-bg)!important;color:var(--studio-dark-text)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] :is(input,textarea)::placeholder{color:var(--studio-dark-muted)!important}
-.app-shell.product-satvic-fluid[data-mode=dark] :is(.project-table th,.cost-project-table th,.project-table td,.cost-project-table td,.project-table-row,.project-row,.account-theme-options,.cost-rate-details,.cost-estimate-header,.cost-estimate-footer,.rename-project-form,.transcript-results>div,.verdict-card,.human-review-box,.review-note,.feedback-entry,.feedback-form-settings,.cost-estimate-summary article){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-raised)!important}
-.app-shell.product-satvic-fluid[data-mode=dark] :is(.project-table-row:hover,.project-row:hover,.nav-item:hover,.icon-btn:hover,.account-menu-option:hover,.account-mode-option:hover,.account-theme-option:hover,.workspace-folder:hover,.feedback-day:hover,.workflow-project-option:hover){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-hover)!important}
-.app-shell.product-satvic-fluid[data-mode=dark] :is(.nav-item.active,.rail-product.active,.rail-workspace.active,.drawer-product.active,.text-action,.workspace-folders-heading button,.cost-rate-details summary,.cost-source-links a,.feedback-card-form-link){color:var(--studio-accent)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] :is(.project-table th,.cost-project-table th,.project-table td,.cost-project-table td,.project-table-row,.project-row,.account-theme-options,.cost-rate-details,.cost-estimate-header,.cost-estimate-footer,.rename-project-form,.transcript-results>div,.verdict-card,.human-review-box,.review-note,.cost-estimate-summary article){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-raised)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] :is(.project-table-row:hover,.project-row:hover,.nav-item:hover,.icon-btn:hover,.account-menu-option:hover,.account-mode-option:hover,.account-theme-option:hover,.workspace-folder:hover,.workflow-project-option:hover){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-hover)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] :is(.nav-item.active,.rail-product.active,.rail-workspace.active,.drawer-product.active,.text-action,.workspace-folders-heading button,.cost-rate-details summary,.cost-source-links a){color:var(--studio-accent)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] :is(.nav-item.active,.rail-product.active,.rail-workspace.active,.drawer-product.active){background:var(--studio-dark-raised)!important}
-.app-shell.product-satvic-fluid[data-mode=dark] :is(.folder-type-column>header,.qa-flow-steps li,.project-toolbar,.project-table-row,.cost-project-table th,.feedback-calendar-footer,.feedback-connect-hint,.feedback-entry-actions,.feedback-form-settings){border-color:var(--studio-dark-border)!important}
-.app-shell.product-satvic-fluid[data-mode=dark] :is(.folder-type-column>header>span,.heading-count,.queue-count,.metric-icon,.icon-coral,.icon-green,.icon-blue,.severity-mark,.outcome-mark,.language-bubbles span,.project-thumb,.account-mode-switch,.folder-create-icon,.qa-flow-brand,.feedback-card-icon,.feedback-response-count,.community-map-state-list button){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-raised)!important;color:var(--studio-dark-text)!important}
-.app-shell.product-satvic-fluid[data-mode=dark] :is(.folder-library-card,.workspace-folder,.secondary-btn,.icon-btn,.filter-btn,.project-download-button,.tab,.project-open,.row-more,.notification-open,.notification-delete,.cost-refresh-button,.cost-estimate-footer button,.detail-actions button:not(.primary-btn),.qa-flow-action,.folder-back-button,.folder-rename-trigger,.folder-delete-trigger,.folder-cost-estimate-trigger,.folder-share-trigger,.feedback-form-link,.feedback-calendar-toolbar>button,.feedback-back-button,.feedback-form-edit,.feedback-entry-actions button,.workflow-project-option){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-raised)!important;color:var(--studio-dark-text)!important}
-.app-shell.product-satvic-fluid[data-mode=dark] :is(.account-menu-option,.account-mode-option,.account-theme-option,.rail-workspace,.rail-product,.rail-account,.drawer-workspace,.drawer-product,.drawer-account,.nav-item,.tab,.text-action,.queue-link,.feedback-form-settings-heading button,.feedback-form-settings-actions button.feedback-remove-form){background:transparent!important}
-.app-shell.product-satvic-fluid[data-mode=dark] :is(.folder-type-column>header small,.workspace-folder>small,.folder-library-card small,.folder-type-empty,.folder-library-empty>span,.project-table-name small,.project-created-cell,.cost-project-table td,.cost-project-table td:first-child small,.metric-caption,.metric-context,.metric-change,.metric-foot,.feedback-calendar-footer>small,.feedback-entry-field small,.feedback-respondent,.community-map-state-summary span,.community-map-attribution){color:var(--studio-dark-muted)!important}
-.app-shell.product-satvic-fluid[data-mode=dark] :is(.folder-type-column>header>span,.heading-count,.queue-count,.account-theme-options,.account-theme-option[aria-checked=true],.cost-rate-details,.cost-estimate-summary article,.workspace-folder.active,.feedback-day.today,.feedback-form-settings){background:var(--studio-dark-raised)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] :is(.folder-type-column>header,.qa-flow-steps li,.project-toolbar,.project-table-row,.cost-project-table th){border-color:var(--studio-dark-border)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] :is(.folder-type-column>header>span,.heading-count,.queue-count,.metric-icon,.icon-coral,.icon-green,.icon-blue,.severity-mark,.outcome-mark,.language-bubbles span,.project-thumb,.account-mode-switch,.folder-create-icon,.qa-flow-brand,.community-map-state-list button){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-raised)!important;color:var(--studio-dark-text)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] :is(.folder-library-card,.workspace-folder,.secondary-btn,.icon-btn,.filter-btn,.project-download-button,.tab,.project-open,.row-more,.notification-open,.notification-delete,.cost-refresh-button,.cost-estimate-footer button,.detail-actions button:not(.primary-btn),.qa-flow-action,.folder-back-button,.folder-rename-trigger,.folder-delete-trigger,.folder-cost-estimate-trigger,.folder-share-trigger,.workflow-project-option){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-raised)!important;color:var(--studio-dark-text)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] :is(.account-menu-option,.account-mode-option,.account-theme-option,.rail-workspace,.rail-product,.rail-account,.drawer-workspace,.drawer-product,.drawer-account,.nav-item,.tab,.text-action,.queue-link){background:transparent!important}
+.app-shell.product-satvic-fluid[data-mode=dark] :is(.folder-type-column>header small,.workspace-folder>small,.folder-library-card small,.folder-type-empty,.folder-library-empty>span,.project-table-name small,.project-created-cell,.cost-project-table td,.cost-project-table td:first-child small,.metric-caption,.metric-context,.metric-change,.metric-foot,.community-map-state-summary span,.community-map-attribution){color:var(--studio-dark-muted)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] :is(.folder-type-column>header>span,.heading-count,.queue-count,.account-theme-options,.account-theme-option[aria-checked=true],.cost-rate-details,.cost-estimate-summary article,.workspace-folder.active){background:var(--studio-dark-raised)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .folder-library-card{background:var(--studio-dark-raised)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .folder-library-card .folder-library-metric{border-color:var(--studio-dark-border)!important;background:var(--studio-dark-hover)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .folder-library-card .folder-library-metric small{color:var(--studio-dark-muted)!important}
@@ -1691,6 +1656,10 @@ body:has(.app-shell.product-satvic-fluid[data-mode=dark]){background-color:#0d11
 .app-shell.product-satvic-fluid[data-mode=dark] .primary-btn:hover,.app-shell.product-satvic-fluid[data-mode=dark] .hero-button:hover{background:var(--studio-accent-deep)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .status-pill.ready{border-color:#28633b!important;background:#173624!important;color:#7ee787!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .status-pill.ready i{background:#3fb950!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .status-pill.no-mistake{border-color:#665524!important;background:#3a321b!important;color:#f2d675!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .status-pill.no-mistake i{background:#f2d675!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .status-pill.reviewed{border-color:#28633b!important;background:#173624!important;color:#7ee787!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .status-pill.reviewed i{background:#3fb950!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .status-pill.mistake{background:#302b57!important;color:#c6c2ff!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .status-pill.mistake i{background:#938aff!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .status-pill.needs-review{background:#3a2f1e!important;color:#e3b341!important}
@@ -1716,10 +1685,14 @@ body:has(.app-shell.product-satvic-fluid[data-mode=dark]){background-color:#0d11
 .app-shell.product-satvic-fluid[data-mode=dark] .community-map-canvas svg path{filter:none!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .community-map-canvas svg path:has(> title[data-selected="true"]){stroke:var(--studio-accent)!important;filter:drop-shadow(0 0 4px var(--studio-accent))!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .community-map-state-list button.active{border-color:var(--studio-accent)!important;background:color-mix(in srgb,var(--studio-accent) 24%,var(--studio-dark-raised))!important;color:var(--studio-dark-text)!important}
-.app-shell.product-satvic-fluid[data-mode=dark] .feedback-day{border-color:var(--studio-dark-border)!important;background:var(--studio-dark-raised)!important;color:var(--studio-dark-muted)!important}
-.app-shell.product-satvic-fluid[data-mode=dark] .feedback-day.today{border-color:#8b949e!important;background:#292f38!important;color:var(--studio-dark-text)!important}
-.app-shell.product-satvic-fluid[data-mode=dark] .feedback-day.has-feedback{border-color:var(--studio-accent)!important;background:var(--studio-accent)!important;color:#fff!important}
-.app-shell.product-satvic-fluid[data-mode=dark] .feedback-day.has-feedback>i{background:var(--studio-dark-bg)!important;color:var(--studio-dark-text)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .folder-review-calendar{border-color:var(--studio-dark-border)!important;background:var(--studio-dark-surface)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .folder-review-icon{border-color:var(--studio-dark-border)!important;background:var(--studio-dark-raised)!important;color:var(--studio-dark-text)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .folder-review-day{border-color:var(--studio-dark-border)!important;background:var(--studio-dark-raised)!important;color:var(--studio-dark-muted)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .folder-review-day.today{border-color:#3f7848!important;background:#173624!important;color:#7ee787!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .folder-review-count,.app-shell.product-satvic-fluid[data-mode=dark] .folder-review-day>i,.app-shell.product-satvic-fluid[data-mode=dark] .folder-review-queue li>i{background:#3a321b!important;color:#f2d675!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .folder-review-queue{border-color:var(--studio-dark-border)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .folder-review-queue li{border-color:var(--studio-dark-border)!important;background:var(--studio-dark-raised)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .folder-review-empty{color:#7ee787!important}
 .app-shell.product-satvic-fluid[data-mode=dark] :is(.modal-backdrop,.folder-create-backdrop,.workflow-project-backdrop,.spotlight-backdrop,.cost-estimate-backdrop){background:rgba(1,4,9,.78)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .report-page-backdrop{background:var(--studio-dark-bg)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] :is(.spotlight-input-row,.spotlight-result,.spotlight-footer,.workflow-project-option,.project-actions-menu){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-raised)!important;color:var(--studio-dark-text)!important}
@@ -2128,11 +2101,13 @@ html:has(.app-shell.product-video-manager[data-mode=dark]),body:has(.app-shell.p
 .app-shell.product-satvic-fluid[data-mode=dark] .note-priority{background:#3a2f1e!important;color:#e3b341!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .note-priority.critical{background:#3d2326!important;color:#ff7b72!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .note-priority.info{background:#1f2d40!important;color:#79c0ff!important}
-.app-shell.product-satvic-fluid[data-mode=dark] :is(.notification-error,.feedback-action-error,.auth-error){border-color:#6e3b3e!important;background:#2b1d20!important;color:#ffb4ab!important}
+.app-shell.product-satvic-fluid[data-mode=dark] :is(.notification-error,.auth-error){border-color:#6e3b3e!important;background:#2b1d20!important;color:#ffb4ab!important}
 .app-shell.product-satvic-fluid[data-mode=dark] :is(.spotlight-escape,.spotlight-footer kbd,.search-trigger kbd){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-raised)!important;color:var(--studio-dark-muted)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] :is(.spotlight-section-label,.spotlight-result-copy>small,.spotlight-result-arrow,.spotlight-empty){color:var(--studio-dark-muted)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .spotlight-status{background:var(--studio-dark-raised)!important;color:var(--studio-dark-muted)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .spotlight-status.ready{background:#173624!important;color:#7ee787!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .spotlight-status.no-mistake{background:#3a321b!important;color:#f2d675!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .spotlight-status.reviewed{background:#173624!important;color:#7ee787!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .spotlight-status.needs-review{background:#3a2f1e!important;color:#e3b341!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .spotlight-status.in-progress{background:#302444!important;color:#d2a8ff!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .spotlight-status.failed{background:#3d2326!important;color:#ff7b72!important}

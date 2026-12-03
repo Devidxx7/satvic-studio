@@ -10,6 +10,24 @@ export type QaReportStatusInput = {
 };
 export type QaProjectStatus = 'Ready' | 'Mistake' | 'Failed' | 'In progress';
 
+export type HumanReviewQueueProject = {
+  folderId?: string;
+  status: QaProjectStatus | 'Example';
+  reviewed?: boolean;
+  readOnly?: boolean;
+  isExample?: boolean;
+};
+
+export function pendingHumanReviewProjects<T extends HumanReviewQueueProject>(projects: readonly T[], folderId: string): T[] {
+  return projects.filter(project =>
+    project.folderId === folderId
+    && !project.reviewed
+    && !project.readOnly
+    && !project.isExample
+    && (project.status === 'Mistake' || project.status === 'Ready'),
+  );
+}
+
 export function isQaReviewComplete(report?: QaReportStatusInput | null) {
   if (report?.reviewComplete === true) return true;
   const warnings = report?.reviewCoverageWarnings || [];

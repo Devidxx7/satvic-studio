@@ -24,8 +24,6 @@ export type IncomingVideoProjectFolder = {
   channel_id: ChannelId;
   created_at: string;
   video_type: 'short' | 'long';
-  feedback_form_url: string | null;
-  feedback_sheet_url: string | null;
   is_shared: boolean;
   is_owner: boolean;
   source_url: string;

@@ -187,10 +187,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ru
     if (!channelId) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
     const { runId } = await params;
     if (!/^[\w-]{8,160}$/.test(runId)) return Response.json({ error: 'Invalid background job ID.' }, { status: 400 });
-    const body = await request.json().catch(() => null) as { projectName?: unknown; folderId?: unknown } | null;
-    if (!body || (typeof body.projectName !== 'string' && !Object.prototype.hasOwnProperty.call(body, 'folderId'))) return Response.json({ error: 'A project name or folder is required.' }, { status: 400 });
+    const body = await request.json().catch(() => null) as { projectName?: unknown; folderId?: unknown; userReviewed?: unknown } | null;
+    if (!body || (typeof body.projectName !== 'string' && !Object.prototype.hasOwnProperty.call(body, 'folderId') && !Object.prototype.hasOwnProperty.call(body, 'userReviewed'))) return Response.json({ error: 'A project name, folder, or review status is required.' }, { status: 400 });
 
-    const updates: { project_name?: string; folder_id?: string | null } = {};
+    const updates: { project_name?: string; folder_id?: string | null; user_reviewed?: boolean } = {};
     if (typeof body.projectName === 'string') {
       const projectName = body.projectName.trim();
       if (!projectName) return Response.json({ error: 'Project names cannot be empty.' }, { status: 400 });
@@ -202,6 +202,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ru
         return Response.json({ error: 'Choose a valid folder.' }, { status: 400 });
       }
       updates.folder_id = body.folderId as string | null;
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'userReviewed')) {
+      if (typeof body.userReviewed !== 'boolean') return Response.json({ error: 'Review status must be true or false.' }, { status: 400 });
+      updates.user_reviewed = body.userReviewed;
     }
 
     const supabase = await createClient();
@@ -217,10 +221,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ru
     const update = supabase.from('qa_jobs').update(updates).eq('user_id', user.id).eq('channel_id', channelId);
     const { data: job, error } = await (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(runId)
       ? update.eq('id', runId)
-      : update.eq('run_id', runId)).select('project_name, folder_id').maybeSingle();
+      : update.eq('run_id', runId)).select('project_name, folder_id, user_reviewed').maybeSingle();
     if (error) throw error;
     if (!job) return Response.json({ error: 'This project does not belong to your account.' }, { status: 404 });
-    return Response.json({ projectName: job.project_name, folderId: job.folder_id });
+    return Response.json({ projectName: job.project_name, folderId: job.folder_id, userReviewed: job.user_reviewed });
   } catch (error) {
     return Response.json({ error: errorMessage(error) }, { status: 500 });
   }

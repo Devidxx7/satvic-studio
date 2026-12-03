@@ -8,15 +8,17 @@ export type IndiaMapProject = {
   target: string;
   status: 'Mistake' | 'In progress' | 'Ready' | 'Failed' | 'Example';
   issues: number;
+  reviewed?: boolean;
   createdAt?: string;
 };
 
 const neutralState = 'var(--map-state-neutral, #dfe3df)';
 const statusColors = {
   mistake: 'var(--map-status-mistake, #5950cc)',
-  failed: 'var(--map-status-failed, #8f4844)',
+  failed: 'var(--map-status-failed, #f0a09b)',
   processing: 'var(--map-status-processing, #8b68b8)',
-  ready: 'var(--map-status-ready, #8fae92)',
+  ready: 'var(--map-status-ready, #3f7848)',
+  noMistake: 'var(--map-status-no-mistake, #f2d675)',
   neutral: neutralState,
 };
 
@@ -35,7 +37,7 @@ const targetStates: Record<string, string[]> = {
 };
 
 type Props = { projects?: IndiaMapProject[]; compact?: boolean };
-type MapStatus = 'mistake' | 'failed' | 'processing' | 'ready';
+type MapStatus = 'mistake' | 'failed' | 'processing' | 'ready' | 'noMistake';
 
 export function languagesForIndiaState(stateName: string): string[] {
   return Object.entries(targetStates).filter(([, states]) => states.includes(stateName)).map(([language]) => language);
@@ -50,10 +52,11 @@ function statusForState(stateName: string, projects: IndiaMapProject[]): MapStat
     if (!latest.createdAt) return project;
     return Date.parse(project.createdAt) > Date.parse(latest.createdAt) ? project : latest;
   }, stateProjects[0]);
+  if (latestProject.reviewed) return 'ready';
   if (latestProject.status === 'Failed') return 'failed';
   if (latestProject.status === 'In progress') return 'processing';
   if (latestProject.status === 'Mistake') return 'mistake';
-  if (latestProject.status === 'Ready' && latestProject.issues === 0) return 'ready';
+  if (latestProject.status === 'Ready' && latestProject.issues === 0) return 'noMistake';
   return null;
 }
 
@@ -61,7 +64,8 @@ function statusTitle(stateName: string, status: string | null) {
   if (status === 'mistake') return `${stateName} · Mistake found`;
   if (status === 'failed') return `${stateName} · Job failed`;
   if (status === 'processing') return `${stateName} · In progress`;
-  if (status === 'ready') return `${stateName} · Ready, 0 mistakes`;
+  if (status === 'ready') return `${stateName} · Ready, reviewed`;
+  if (status === 'noMistake') return `${stateName} · No mistake found`;
   return `${stateName} · No dub activity`;
 }
 
