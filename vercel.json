@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
     {
-      "path": "/api/cron/blob-cleanup",
+      "path": "/api/cron/b2-cleanup",
       "schedule": "17 3 * * *"
     },
     {

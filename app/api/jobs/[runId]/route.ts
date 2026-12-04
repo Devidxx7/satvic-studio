@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { getRun } from 'workflow/api';
 import { del, get } from '@vercel/blob';
-import { DeleteObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { createClient } from '../../../../lib/supabase/server';
 import { getB2Client, getB2Config } from '../../../../lib/b2/client';
 import { recoverSavedDubForJob } from '../../../../lib/jobs/recover-saved-dub';
@@ -93,10 +94,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ runI
           const failedRun = getRun(job.run_id);
           if (await failedRun.exists && await failedRun.status === 'completed') {
             const result = await failedRun.returnValue as Record<string, any>;
-            const returnedUrl = typeof result?.dubbedBlobUrl === 'string' ? result.dubbedBlobUrl : null;
-            if (returnedUrl && /^https:\/\/.+\.blob\.vercel-storage\.com\//.test(returnedUrl)) {
-              dubbedBlobUrl = returnedUrl;
-              await supabase.from('qa_jobs').update({ dubbed_blob_url: returnedUrl }).eq('id', job.id).eq('user_id', user.id).eq('channel_id', channelId);
+            const returnedKey = typeof result?.dubbedB2Key === 'string' ? result.dubbedB2Key : null;
+            if (returnedKey && returnedKey.startsWith(`satvic-studio/${user.id}/${channelId}/`)) {
+              await supabase.from('qa_jobs').update({ dubbed_b2_key: returnedKey }).eq('id', job.id).eq('user_id', user.id).eq('channel_id', channelId);
+              job.dubbed_b2_key = returnedKey;
+            } else {
+              const returnedUrl = typeof result?.dubbedBlobUrl === 'string' ? result.dubbedBlobUrl : null;
+              if (returnedUrl && /^https:\/\/.+\.blob\.vercel-storage\.com\//.test(returnedUrl)) {
+                dubbedBlobUrl = returnedUrl;
+                await supabase.from('qa_jobs').update({ dubbed_blob_url: returnedUrl }).eq('id', job.id).eq('user_id', user.id).eq('channel_id', channelId);
+              }
             }
           }
         } catch { /* Keep the failure details available if workflow output has expired. */ }
@@ -137,7 +144,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ runI
       if (job.user_id === user.id) await supabase.from('qa_jobs').update({ status: 'failed', error_message: String(result.jobError) }).eq('user_id', user.id).eq('channel_id', channelId).eq('run_id', runId);
       return Response.json({ runId, status: 'failed', error: result.jobError, stage: 'Job failed' }, { headers: { 'cache-control': 'no-store' } });
     }
-    const completedJob = { ...job, report_blob_url: job.report_blob_url || result?.reportBlobUrl };
+    const completedJob = { ...job, report_b2_key: job.report_b2_key || result?.reportB2Key, report_blob_url: job.report_blob_url || result?.reportBlobUrl };
     return await completedResponse(completedJob, runId);
   } catch (error) {
     return Response.json({ error: errorMessage(error) }, { status: 500 });
@@ -161,14 +168,63 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ r
     if (!job) return Response.json({ error: 'This project was not found in your account.' }, { status: 404 });
     if (job.status === 'queued' || job.status === 'running') return Response.json({ error: 'This project is still processing. Wait for it to finish before deleting it.' }, { status: 409 });
 
-    const blobUrls = [job.original_blob_url, job.dubbed_blob_url, job.report_blob_url].filter((value): value is string => Boolean(value));
+    let sharedSourceUrl: string | null = null;
+    let sharedSourceB2Key: string | null = null;
+    if (job.original_blob_url) {
+      const { data: otherSourceJob, error: sourceReferenceError } = await supabase.from('qa_jobs')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('channel_id', channelId)
+        .eq('original_blob_url', job.original_blob_url)
+        .neq('id', job.id)
+        .limit(1)
+        .maybeSingle();
+      if (sourceReferenceError) throw sourceReferenceError;
+      if (otherSourceJob) sharedSourceUrl = job.original_blob_url;
+    }
+    if (job.original_b2_key) {
+      const { data: otherSourceJob, error: sourceReferenceError } = await supabase.from('qa_jobs')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('channel_id', channelId)
+        .eq('original_b2_key', job.original_b2_key)
+        .neq('id', job.id)
+        .limit(1)
+        .maybeSingle();
+      if (sourceReferenceError) throw sourceReferenceError;
+      if (otherSourceJob) sharedSourceB2Key = job.original_b2_key;
+    }
+    const blobUrls = [sharedSourceUrl ? null : job.original_blob_url, job.dubbed_blob_url, job.report_blob_url].filter((value): value is string => Boolean(value));
     if (blobUrls.length && !process.env.BLOB_READ_WRITE_TOKEN) return Response.json({ error: 'Vercel Blob is not configured, so this project’s stored files cannot be deleted safely.' }, { status: 503 });
     if (blobUrls.length) await del([...new Set(blobUrls)]);
 
-    const b2Keys = [job.original_b2_key, job.dubbed_b2_key, job.report_b2_key].filter((value): value is string => Boolean(value));
+    const b2Keys = [sharedSourceB2Key ? null : job.original_b2_key, job.dubbed_b2_key, job.report_b2_key].filter((value): value is string => Boolean(value));
     if (b2Keys.length) {
       const config = getB2Config();
       await Promise.all(b2Keys.map(Key => getB2Client().send(new DeleteObjectCommand({ Bucket: config.bucket, Key }))));
+    }
+    if (job.original_b2_key && !sharedSourceB2Key) {
+      const fingerprint = createHash('sha256').update(job.original_b2_key).digest('hex');
+      const cachePrefix = `satvic-studio/${user.id}/${channelId}/cache/${fingerprint}/`;
+      const cacheKeys: string[] = [];
+      let continuationToken: string | undefined;
+      do {
+        const page = await getB2Client().send(new ListObjectsV2Command({
+          Bucket: getB2Config().bucket,
+          Prefix: cachePrefix,
+          ContinuationToken: continuationToken,
+        }));
+        cacheKeys.push(...(page.Contents || []).flatMap(object => object.Key ? [object.Key] : []));
+        if (page.IsTruncated && !page.NextContinuationToken) throw new Error('Backblaze returned another page without a continuation token.');
+        continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
+      } while (continuationToken);
+      for (let index = 0; index < cacheKeys.length; index += 1000) {
+        const result = await getB2Client().send(new DeleteObjectsCommand({
+          Bucket: getB2Config().bucket,
+          Delete: { Objects: cacheKeys.slice(index, index + 1000).map(Key => ({ Key })), Quiet: true },
+        }));
+        if (result.Errors?.length) throw new Error(`Backblaze did not delete ${result.Errors.length} source cache file(s).`);
+      }
     }
 
     const { error: deleteError } = await supabase.from('qa_jobs').delete().eq('id', job.id).eq('user_id', user.id).eq('channel_id', channelId);

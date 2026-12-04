@@ -3,7 +3,7 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
-import { uploadPresigned } from '@vercel/blob/client';
+import { uploadFileToB2 } from '@/lib/b2/client-upload';
 import ProductDashboardShell from '@/features/dashboard/client/ProductDashboardShell';
 import type { ChannelId } from '@/features/products/registry';
 import IndiaCommunityMapCard, { languagesForIndiaState } from '@/features/dashboard/client/IndiaCommunityMapCard';
@@ -38,7 +38,7 @@ function projectStatusClass(project: Project) {
 type Preflight = { fingerprint: string; geminiModel: string; cleanupNeeded: boolean; storage: { availableBytes: number; requiredBytes: number; cleanedBytes?: number }; limitations: string; durationSeconds?: number };
 type SpeakerProviderResult = { speakerCount: number; speakers: { id: string; firstSeenSeconds: number; turnCount: number }[]; segments: { speakerId: string; startSeconds: number; endSeconds: number; text: string }[]; note: string; model: string };
 type SpeakerProviderOutcome = { result: SpeakerProviderResult | null; error: string | null };
-type SpeakerDetection = { gemini: SpeakerProviderOutcome; deepgram: SpeakerProviderOutcome };
+type SpeakerDetection = { deepgram: SpeakerProviderOutcome };
 
 const initialProjects: Project[] = [];
 const ALL_VIDEOS_FOLDER_ID = '__all_videos__';
@@ -289,7 +289,7 @@ function readRemoteMediaDuration(url: string): Promise<number> {
   });
 }
 
-export default function SatvicFluidDashboard({ productId, initialAccountEmail = '', initialAccountAvatar = 'sage', initialAccountUserId }: { productId: ChannelId; initialAccountEmail?: string; initialAccountAvatar?: string; initialAccountUserId: string }) {
+export default function SatvicFluidDashboard({ productId, initialAccountEmail = '', initialAccountAvatar = 'sage' }: { productId: ChannelId; initialAccountEmail?: string; initialAccountAvatar?: string; initialAccountUserId: string }) {
   const router = useRouter();
   const channelApi = (path: string) => withChannelId(path, productId);
   const [projects, setProjects] = useState<Project[]>(productId === 'satvic-movement' ? [exampleProject] : initialProjects);
@@ -349,13 +349,14 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
   const [notice, setNotice] = useState('');
   const [source, setSource] = useState('Hindi');
   const [target, setTarget] = useState('Tamil');
+  const [targetLanguages, setTargetLanguages] = useState<string[]>(['Tamil']);
   const [generationMode, setGenerationMode] = useState<'sarvam' | 'existing'>('sarvam');
   const [speakerCount, setSpeakerCount] = useState('');
-  const [preparedOriginalBlobUrl, setPreparedOriginalBlobUrl] = useState<string | null>(null);
+  const [preparedOriginalB2Key, setPreparedOriginalB2Key] = useState<string | null>(null);
   const [speakerDetection, setSpeakerDetection] = useState<SpeakerDetection | null>(null);
   const [speakerDetectionAttempted, setSpeakerDetectionAttempted] = useState(false);
   const [speakerDetectionError, setSpeakerDetectionError] = useState('');
-  const [speakerCountSource, setSpeakerCountSource] = useState<'Gemini' | 'Deepgram' | 'Manual' | ''>('');
+  const [speakerCountSource, setSpeakerCountSource] = useState<'Deepgram' | 'Manual' | ''>('');
   const [cancelingSpeakerCheck, setCancelingSpeakerCheck] = useState(false);
   const [projectName, setProjectName] = useState('');
   const [originalFile, setOriginalFile] = useState<File | null>(null);
@@ -417,7 +418,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     setGenerationMode(isSarvamWorkflow ? 'sarvam' : 'existing');
     setSpeakerCount('');
     setSpeakerCountSource('');
-    setPreparedOriginalBlobUrl(null);
+    setPreparedOriginalB2Key(null);
     setSpeakerDetection(null);
     setSpeakerDetectionAttempted(false);
     setSpeakerDetectionError('');
@@ -531,8 +532,8 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         setAccountEmail(body.userEmail || '');
         const jobs = (body.jobs || []) as Array<{ id: string; run_id: string | null; sarvam_job_id?: string | null; project_name: string; source_language: string; target_language: string; video_type?: VideoFormType | null; folder_id?: string | null; original_video_url?: string | null; dubbed_available?: boolean; created_at: string; updated_at?: string; status: string; workflow_mode?: 'sarvam' | 'review' | null; workflow_stage?: WorkflowProgressStage | null; voice_review_completed?: boolean; transcript_review_completed?: boolean; user_reviewed?: boolean; issue_count?: number; error_message?: string | null; read_only?: boolean }>;
         const updates = await Promise.all(jobs.filter(job => ['running', 'queued'].includes(job.status)
-          && (job.run_id || job.id) !== activeDetailJobId.current).map(async job => {
-          const response = await fetch(withChannelId(`/api/jobs/${encodeURIComponent(job.run_id || job.id)}`, productId), { cache: 'no-store' });
+          && job.id !== activeDetailJobId.current).map(async job => {
+          const response = await fetch(withChannelId(`/api/jobs/${encodeURIComponent(job.id)}`, productId), { cache: 'no-store' });
           const body = await response.json().catch(() => ({}));
           if (!response.ok) return job;
           if (body.status === 'completed' && body.report) {
@@ -545,13 +546,13 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
           return job;
         }));
         if (!active) return;
-        const latest = new Map(updates.map(job => [job.run_id || job.id, job]));
-        const merged = jobs.map(job => latest.get(job.run_id || job.id) || job);
+        const latest = new Map(updates.map(job => [job.id, job]));
+        const merged = jobs.map(job => latest.get(job.id) || job);
         setProjects([...(productId === 'satvic-movement' ? [exampleProject] : []), ...merged.map((job) => {
           const completionMs = job.updated_at ? Date.parse(job.updated_at) - Date.parse(job.created_at) : NaN;
           const status: Project['status'] = qaJobProjectStatus({ status: job.status, issueCount: job.issue_count, errorMessage: job.error_message });
           const cleanCompletedJob = status === 'Ready';
-          return { title: job.project_name, source: job.source_language, target: job.target_language, status, issues: job.issue_count || 0, date: new Date(job.created_at).toLocaleDateString(), createdAt: job.created_at, updatedAt: job.updated_at, videoType: job.video_type ?? null, color: 'lilac', initials: job.project_name.slice(0, 2).toUpperCase(), jobId: job.run_id || job.id, sarvamJobId: job.sarvam_job_id || null, folderId: job.folder_id || undefined, workflowMode: job.workflow_mode || (job.run_id ? 'sarvam' as const : 'review' as const), workflowStage: job.workflow_stage || null, voiceReviewCompleted: job.voice_review_completed, transcriptReviewCompleted: job.transcript_review_completed, reviewed: Boolean(job.user_reviewed), emailNotificationsEnabled: Boolean(body.emailNotificationsEnabled), notificationEmail: body.userEmail || '', originalVideoUrl: job.original_video_url || null, dubbedAvailable: Boolean(job.dubbed_available), completedSeconds: (job.status === 'completed' || job.status === 'failed') && Number.isFinite(completionMs) && completionMs >= 0 ? Math.round(completionMs / 1000) : undefined, errorMessage: cleanCompletedJob ? undefined : job.error_message || undefined, readOnly: Boolean(job.read_only) };
+          return { title: job.project_name, source: job.source_language, target: job.target_language, status, issues: job.issue_count || 0, date: new Date(job.created_at).toLocaleDateString(), createdAt: job.created_at, updatedAt: job.updated_at, videoType: job.video_type ?? null, color: 'lilac', initials: job.project_name.slice(0, 2).toUpperCase(), jobId: job.id, sarvamJobId: job.sarvam_job_id || null, folderId: job.folder_id || undefined, workflowMode: job.workflow_mode || (job.run_id ? 'sarvam' as const : 'review' as const), workflowStage: job.workflow_stage || null, voiceReviewCompleted: job.voice_review_completed, transcriptReviewCompleted: job.transcript_review_completed, reviewed: Boolean(job.user_reviewed), emailNotificationsEnabled: Boolean(body.emailNotificationsEnabled), notificationEmail: body.userEmail || '', originalVideoUrl: job.original_video_url || null, dubbedAvailable: Boolean(job.dubbed_available), completedSeconds: (job.status === 'completed' || job.status === 'failed') && Number.isFinite(completionMs) && completionMs >= 0 ? Math.round(completionMs / 1000) : undefined, errorMessage: cleanCompletedJob ? undefined : job.error_message || undefined, readOnly: Boolean(job.read_only) };
         })]);
         jobHistoryLoaded.current = true;
         setJobHistoryState('ready');
@@ -1033,7 +1034,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Could not refresh project details.');
       const jobs = (body.jobs || []) as Array<{ id: string; run_id: string | null; original_video_url?: string | null }>;
-      const jobsById = new Map(jobs.map(job => [job.run_id || job.id, job]));
+      const jobsById = new Map(jobs.map(job => [job.id, job]));
       const sources = costEstimateDockRows.map(row => row.project).map(project => {
         const key = project.jobId || project.title;
         const job = jobsById.get(key);
@@ -1167,7 +1168,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
 
   async function closeNewProjectModal() {
     if (cancelingSpeakerCheck) return;
-    if (preparedOriginalBlobUrl) {
+    if (preparedOriginalB2Key) {
       speakerCancellationRequestedRef.current = true;
       speakerDetectionAbortRef.current?.abort();
       setCancelingSpeakerCheck(true);
@@ -1175,7 +1176,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         const response = await fetch(withChannelId('/api/jobs/speakers/cancel', productId), {
           method: 'DELETE',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ originalBlobUrl: preparedOriginalBlobUrl, channelId: productId }),
+          body: JSON.stringify({ originalB2Key: preparedOriginalB2Key, channelId: productId }),
         });
         const body = await readApiJson(response);
         if (!response.ok) throw new Error(body.error || 'Could not remove the temporary source upload.');
@@ -1185,7 +1186,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
       } finally {
         setCancelingSpeakerCheck(false);
       }
-      setNotice('Speaker check cancelled. The temporary source upload was deleted from Vercel Blob.');
+      setNotice('Speaker check cancelled. The temporary source upload was deleted from Backblaze B2.');
     }
     setModal(false);
     setOriginalFile(null);
@@ -1193,19 +1194,19 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     setPreflight(null);
     setSpeakerCount('');
     setSpeakerCountSource('');
-    setPreparedOriginalBlobUrl(null);
+    setPreparedOriginalB2Key(null);
     setSpeakerDetection(null);
     setSpeakerDetectionAttempted(false);
     setSpeakerDetectionError('');
     speakerCancellationRequestedRef.current = false;
   }
 
-  function chooseSpeakerEstimate(provider: 'Gemini' | 'Deepgram', result: SpeakerProviderResult) {
+  function chooseSpeakerEstimate(provider: 'Deepgram', result: SpeakerProviderResult) {
     setSpeakerCount(String(result.speakerCount));
     setSpeakerCountSource(provider);
   }
 
-  const canCancelSpeakerCheck = Boolean(preparedOriginalBlobUrl)
+  const canCancelSpeakerCheck = Boolean(preparedOriginalB2Key)
     && (!busy || /speaker|diariz/i.test(analysisProgress.stage));
 
   async function runAnalysis(event: React.FormEvent<HTMLFormElement>) {
@@ -1213,12 +1214,12 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     const cleanProjectName = projectName.trim();
     if (!cleanProjectName) { setNotice('Enter a project name to continue.'); return; }
     if (!originalFile || (generationMode === 'existing' && !dubbedFile)) { setNotice(generationMode === 'sarvam' ? 'Select the original video to send to Sarvam.' : 'Select both the original and dubbed video to start QA.'); return; }
-    if (generationMode === 'sarvam' && source === target) { setNotice('Choose a target language different from the source language.'); return; }
+    if (generationMode === 'sarvam' && (!targetLanguages.length || targetLanguages.some(language => language === source))) { setNotice('Choose at least one target language different from the source language.'); return; }
     const parsedSpeakerCount = Number(speakerCount);
     const validSpeakerCount = Number.isSafeInteger(parsedSpeakerCount) && parsedSpeakerCount >= 1;
     if (generationMode === 'sarvam' && speakerCount.trim() && !validSpeakerCount) { setNotice('Enter a whole number of speakers (at least 1).'); return; }
-    if (generationMode === 'sarvam' && speakerDetectionAttempted && !validSpeakerCount) { setNotice('Choose a Gemini or Deepgram result, or enter a whole number of speakers manually.'); return; }
-    const fingerprint = `${generationMode}:${originalFile.name}:${originalFile.size}:${dubbedFile?.name || ''}:${dubbedFile?.size || 0}:${source}:${target}`;
+    if (generationMode === 'sarvam' && speakerDetectionAttempted && !validSpeakerCount) { setNotice('Choose the Deepgram result or enter a whole number of speakers manually.'); return; }
+    const fingerprint = `${generationMode}:${originalFile.name}:${originalFile.size}:${dubbedFile?.name || ''}:${dubbedFile?.size || 0}:${source}:${generationMode === 'sarvam' ? targetLanguages.join(',') : target}`;
     if (!preflight || preflight.fingerprint !== fingerprint) {
       setBusy(true);
       setCheckingReadiness(true);
@@ -1227,7 +1228,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         const longest = Math.max(originalDuration, dubDuration);
         if (!longest) throw new Error('Could not read the media duration, so the QA size limit cannot be checked. Try MP4, MOV, MP3 or WAV with a readable duration. No upload or provider job was started.');
         if (longest > 0) setEstimatedRange({ min: Math.max(60, Math.round(longest * 0.45 + 45)), max: Math.max(180, Math.round(longest * 1.7 + 120)) });
-        const response = await fetch(withChannelId('/api/jobs/preflight', productId), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'inspect', mode: generationMode, channelId: productId, originalBytes: originalFile.size, dubbedBytes: dubbedFile?.size || 0, durationSeconds: longest }) });
+        const response = await fetch(withChannelId('/api/jobs/preflight', productId), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'inspect', mode: generationMode, channelId: productId, originalBytes: originalFile.size, dubbedBytes: dubbedFile?.size || 0, targetCount: generationMode === 'sarvam' ? targetLanguages.length : 1, durationSeconds: longest }) });
         const body = await readApiJson(response);
         if (!response.ok) throw new Error(body.error || 'Preflight could not confirm that this job is ready.');
         setPreflight({ fingerprint, geminiModel: body.geminiModel, cleanupNeeded: body.cleanupNeeded, storage: body.storage, limitations: body.limitations, durationSeconds: longest });
@@ -1240,7 +1241,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     const progressId = crypto.randomUUID();
     const startedAt = Date.now();
     setBusy(true);
-    setAnalysisProgress({ stage: generationMode === 'sarvam' ? 'Preparing Gemini speaker detection' : 'Uploading videos to the local analyzer', percent: 3, status: 'processing', startedAt });
+    setAnalysisProgress({ stage: generationMode === 'sarvam' ? 'Preparing Deepgram speaker detection' : 'Uploading videos to the local analyzer', percent: 3, status: 'processing', startedAt });
     setElapsedSeconds(0);
     const elapsedTimer = window.setInterval(() => setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000)), 1000);
     let polling = true;
@@ -1260,27 +1261,23 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     let finalDub = dubbedFile;
     try {
       if (generationMode === 'sarvam') {
-        let sourceBlobUrl = preparedOriginalBlobUrl;
-        if (!sourceBlobUrl || preflight.cleanupNeeded) {
+        let sourceB2Key = preparedOriginalB2Key;
+        if (!sourceB2Key || preflight.cleanupNeeded) {
           setAnalysisProgress({ stage: 'Preparing storage and checking capacity', percent: 2, status: 'processing', startedAt });
-          const prepareResponse = await fetch(withChannelId('/api/jobs/preflight', productId), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'prepare', mode: generationMode, channelId: productId, originalBytes: originalFile.size, dubbedBytes: 0 }) });
+          const prepareResponse = await fetch(withChannelId('/api/jobs/preflight', productId), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'prepare', mode: generationMode, channelId: productId, originalBytes: originalFile.size, dubbedBytes: 0, targetCount: targetLanguages.length }) });
           const prepareBody = await readApiJson(prepareResponse);
           if (!prepareResponse.ok) throw new Error(prepareBody.error || 'Storage preparation failed. No AI job was started.');
           if (prepareBody.cleanup) setNotice(prepareBody.cleanup);
           setPreflight(current => current ? { ...current, cleanupNeeded: false, storage: prepareBody.storage ?? current.storage } : current);
         }
-        if (!sourceBlobUrl) {
+        if (!sourceB2Key) {
           setAnalysisProgress({ stage: 'Uploading source for speaker detection', percent: 4, status: 'processing', startedAt });
-          const stored = await uploadPresigned(`satvic-users/${initialAccountUserId}/${productId}/satvic-jobs/${crypto.randomUUID()}-${originalFile.name.replace(/[^\w.-]+/g, '-')}`, originalFile, {
-            access: 'private', handleUploadUrl: '/api/blob/upload', multipart: true,
-            onUploadProgress: ({ percentage }) => setAnalysisProgress({ stage: `Uploading source video · ${Math.round(percentage)}%`, percent: Math.max(4, Math.round(percentage * 0.35)), status: 'processing', startedAt }),
-          });
-          sourceBlobUrl = stored.url;
-          setPreparedOriginalBlobUrl(sourceBlobUrl);
+          sourceB2Key = await uploadFileToB2(originalFile, productId, percentage => setAnalysisProgress({ stage: 'Uploading source video', percent: Math.max(4, Math.round(4 + percentage * 0.34)), status: 'processing', startedAt }));
+          setPreparedOriginalB2Key(sourceB2Key);
         }
-        if (!sourceBlobUrl) throw new Error('The prepared source video is unavailable. Upload it again before continuing.');
+        if (!sourceB2Key) throw new Error('The prepared source video is unavailable. Upload it again before continuing.');
         if (!speakerDetectionAttempted) {
-          setAnalysisProgress({ stage: 'Gemini + Deepgram diarizing source audio', percent: 38, status: 'processing', startedAt });
+          setAnalysisProgress({ stage: 'Deepgram diarizing source audio', percent: 38, status: 'processing', startedAt });
           const controller = new AbortController();
           speakerDetectionAbortRef.current = controller;
           speakerCancellationRequestedRef.current = false;
@@ -1288,7 +1285,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
             const detectionResponse = await fetch(withChannelId('/api/jobs/speakers', productId), {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ originalBlobUrl: sourceBlobUrl, sourceLanguage: source, channelId: productId }),
+              body: JSON.stringify({ originalB2Key: sourceB2Key, sourceLanguage: source, channelId: productId }),
               signal: controller.signal,
             });
             const detectionBody = await readApiJson(detectionResponse);
@@ -1297,13 +1294,12 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
             setSpeakerDetection(result);
             setSpeakerDetectionError('');
             setSpeakerDetectionAttempted(true);
-            const availableProviders = [result.gemini.result && 'Gemini', result.deepgram.result && 'Deepgram'].filter(Boolean);
-            setNotice(availableProviders.length
-              ? `${availableProviders.join(' and ')} diarization finished. Choose a result or enter the speaker count manually.`
-              : 'Neither provider returned a speaker result. Enter the speaker count manually.');
+            setNotice(result.deepgram.result
+              ? 'Deepgram speaker detection finished. Choose its estimate or enter the speaker count manually.'
+              : 'Deepgram did not return a speaker estimate. Enter the speaker count manually.');
           } catch (error) {
             if (speakerCancellationRequestedRef.current) return;
-            const message = error instanceof Error ? error.message : 'Gemini speaker detection failed.';
+            const message = error instanceof Error ? error.message : 'Deepgram speaker detection failed.';
             setSpeakerDetectionAttempted(true);
             setSpeakerDetectionError(message);
             throw error;
@@ -1314,15 +1310,15 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         }
         setPreflight(null);
         setAnalysisProgress({ stage: 'Handing job to the server workflow', percent: 38, status: 'processing', startedAt });
-        const startResponse = await fetch(withChannelId('/api/jobs/start', productId), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ originalBlobUrl: sourceBlobUrl, originalName: originalFile.name, sourceLanguage: source, targetLanguage: target, projectName: cleanProjectName, folderId: projectFolderId || null, videoType: workflowVideoType || selectedVideoType, numSpeakers: parsedSpeakerCount, channelId: productId }) });
+        const startResponse = await fetch(withChannelId('/api/jobs/start', productId), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ originalB2Key: sourceB2Key, originalName: originalFile.name, sourceLanguage: source, targetLanguages, projectName: cleanProjectName, folderId: projectFolderId || null, videoType: workflowVideoType || selectedVideoType, numSpeakers: parsedSpeakerCount, channelId: productId }) });
         const startBody = await readApiJson(startResponse);
         if (!startResponse.ok) throw new Error(startBody.error || 'Could not start the server-side dubbing job.');
         const title = cleanProjectName;
         const createdAt = new Date().toISOString();
-        const project: Project = { title, source, target, status: 'In progress', issues: 0, date: 'Just now', createdAt, updatedAt: createdAt, videoType: workflowVideoType || selectedVideoType, color: 'lilac', initials: title.slice(0, 2).toUpperCase(), jobId: startBody.runId, folderId: projectFolderId || undefined, workflowMode: 'sarvam', workflowStage: 'sending_to_sarvam', voiceReviewCompleted: false, transcriptReviewCompleted: false, emailNotificationsEnabled: Boolean(startBody.emailNotificationsEnabled), notificationEmail: String(startBody.notificationEmail || ''), sourceDurationSeconds: measuredDurationSeconds || undefined };
-        if (measuredDurationSeconds) updateCostDuration(project.jobId || title, (measuredDurationSeconds / 60).toFixed(2), projectFolderId || null);
-        setProjects(previous => [project, ...previous]);
-        setModal(false); setOriginalFile(null); setDubbedFile(null); setProjectName(''); setSpeakerCount(''); setSpeakerCountSource(''); setPreparedOriginalBlobUrl(null); setSpeakerDetection(null); setSpeakerDetectionAttempted(false); setSpeakerDetectionError('');
+        const projects: Project[] = (startBody.projects as Array<{ jobId: string; targetLanguage: string }>).map(job => ({ title, source, target: job.targetLanguage, status: 'In progress', issues: 0, date: 'Just now', createdAt, updatedAt: createdAt, videoType: workflowVideoType || selectedVideoType, color: 'lilac', initials: title.slice(0, 2).toUpperCase(), jobId: job.jobId, folderId: projectFolderId || undefined, workflowMode: 'sarvam', workflowStage: 'sending_to_sarvam', voiceReviewCompleted: false, transcriptReviewCompleted: false, emailNotificationsEnabled: Boolean(startBody.emailNotificationsEnabled), notificationEmail: String(startBody.notificationEmail || ''), sourceDurationSeconds: measuredDurationSeconds || undefined }));
+        if (measuredDurationSeconds) projects.forEach(project => updateCostDuration(project.jobId || title, (measuredDurationSeconds / 60).toFixed(2), projectFolderId || null));
+        setProjects(previous => [...projects, ...previous]);
+        setModal(false); setOriginalFile(null); setDubbedFile(null); setProjectName(''); setSpeakerCount(''); setSpeakerCountSource(''); setPreparedOriginalB2Key(null); setSpeakerDetection(null); setSpeakerDetectionAttempted(false); setSpeakerDetectionError('');
         const backgroundLocation = startBody.runsOnVercel
           ? 'The job runs on Vercel, so you can close this browser or turn off your computer.'
           : 'This is a local run, so keep this computer and the development server running.';
@@ -1339,22 +1335,28 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
       if (prepareBody.cleanup) setNotice(prepareBody.cleanup);
       setPreflight(null);
       if (!finalDub) throw new Error('No dubbed media is available for QA.');
-      setAnalysisProgress({ stage: 'Uploading both private video tracks', percent: 8, status: 'processing', startedAt });
-      const [originalStored, dubbedStored] = await Promise.all([
-        uploadPresigned(`satvic-users/${initialAccountUserId}/${productId}/satvic-jobs/${crypto.randomUUID()}-${originalFile.name.replace(/[^\w.-]+/g, '-')}`, originalFile, { access: 'private', handleUploadUrl: '/api/blob/upload', multipart: true, onUploadProgress: ({ percentage }) => setAnalysisProgress({ stage: `Uploading original track · ${Math.round(percentage)}%`, percent: Math.max(8, Math.round(percentage * 0.22)), status: 'processing', startedAt }) }),
-        uploadPresigned(`satvic-users/${initialAccountUserId}/${productId}/satvic-jobs/${crypto.randomUUID()}-${finalDub.name.replace(/[^\w.-]+/g, '-')}`, finalDub, { access: 'private', handleUploadUrl: '/api/blob/upload', multipart: true, onUploadProgress: ({ percentage }) => setAnalysisProgress({ stage: `Uploading dub track · ${Math.round(percentage)}%`, percent: Math.max(8, Math.round(percentage * 0.22)), status: 'processing', startedAt }) }),
+      setAnalysisProgress({ stage: 'Uploading both video tracks to Backblaze B2', percent: 8, status: 'processing', startedAt });
+      const uploadPercentages = { original: 0, dubbed: 0 };
+      const reportUploadProgress = (track: 'original' | 'dubbed', percentage: number) => {
+        uploadPercentages[track] = percentage;
+        const combined = Math.round((uploadPercentages.original + uploadPercentages.dubbed) / 2);
+        setAnalysisProgress({ stage: 'Uploading both video tracks', percent: Math.max(8, Math.round(8 + combined * 0.3)), status: 'processing', startedAt });
+      };
+      const [originalB2Key, dubbedB2Key] = await Promise.all([
+        uploadFileToB2(originalFile, productId, percentage => reportUploadProgress('original', percentage)),
+        uploadFileToB2(finalDub, productId, percentage => reportUploadProgress('dubbed', percentage)),
       ]);
       const title = cleanProjectName;
-      const jobResponse = await fetch(withChannelId('/api/jobs/manual', productId), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ originalBlobUrl: originalStored.url, dubbedBlobUrl: dubbedStored.url, originalName: originalFile.name, sourceLanguage: source, targetLanguage: target, projectName: title, folderId: projectFolderId || null, videoType: workflowVideoType || selectedVideoType, channelId: productId }) });
+      const jobResponse = await fetch(withChannelId('/api/jobs/manual', productId), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ originalB2Key, dubbedB2Key, originalName: originalFile.name, sourceLanguage: source, targetLanguage: target, projectName: title, folderId: projectFolderId || null, videoType: workflowVideoType || selectedVideoType, channelId: productId }) });
       const jobBody = await readApiJson(jobResponse);
       if (!jobResponse.ok) throw new Error(jobBody.error || 'Could not save this analysis to your history.');
       setAnalysisProgress({ stage: 'Transcribing and comparing both audio tracks', percent: 38, status: 'processing', startedAt });
-      const response = await fetch('/api/analyze', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ originalBlobUrl: originalStored.url, dubbedBlobUrl: dubbedStored.url, originalName: originalFile.name, sourceLanguage: source, targetLanguage: target, projectName: title, historyJobId: jobBody.jobId, progressId, channelId: productId }) });
+      const response = await fetch(withChannelId('/api/analyze', productId), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ originalB2Key, dubbedB2Key, originalName: originalFile.name, sourceLanguage: source, targetLanguage: target, projectName: title, historyJobId: jobBody.jobId, progressId, channelId: productId }) });
       const body = await readApiJson(response);
       if (!response.ok) throw new Error(body.error || 'Analysis failed.');
       const result = body as AnalysisReport;
-      result.originalVideoUrl = withChannelId(`/api/jobs/media?runId=${encodeURIComponent(jobBody.jobId)}&url=${encodeURIComponent(originalStored.url)}`, productId);
-      result.dubbedVideoUrl = withChannelId(`/api/jobs/media?runId=${encodeURIComponent(jobBody.jobId)}&url=${encodeURIComponent(dubbedStored.url)}`, productId);
+      result.originalVideoUrl = withChannelId(`/api/jobs/${encodeURIComponent(jobBody.jobId)}/b2/media?track=source`, productId);
+      result.dubbedVideoUrl = withChannelId(`/api/jobs/${encodeURIComponent(jobBody.jobId)}/b2/media?track=dub`, productId);
       result.generatedBySarvam = false;
       const createdAt = new Date().toISOString();
       const project: Project = { title: result.project || title, source, target, status: qaProjectStatus(result), issues: result.findings.length, date: 'Just now', createdAt, updatedAt: createdAt, videoType: workflowVideoType || selectedVideoType, color: 'lilac', initials: title.slice(0, 2).toUpperCase(), jobId: jobBody.jobId, folderId: projectFolderId || undefined, workflowMode: 'review', sourceDurationSeconds: measuredDurationSeconds || undefined };
@@ -1912,44 +1914,44 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
 
       {modal && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&(!busy||canCancelSpeakerCheck))void closeNewProjectModal()}}><form className="create-modal" onSubmit={runAnalysis}>
         <button type="button" className="modal-close icon-btn" onClick={()=>{if(!busy||canCancelSpeakerCheck)void closeNewProjectModal()}} disabled={cancelingSpeakerCheck} aria-label="Close"><X size={18}/></button><div className="section-kicker">SARVAM DUBBING + AI QUALITY REVIEW</div><h2>{generationMode === 'sarvam' ? 'Generate a dub with Sarvam' : 'Review an existing dub'}</h2>
-        <p className="modal-intro">{generationMode === 'sarvam' ? 'Upload your source video and choose the language for the Sarvam dub.' : 'Upload the original video and the dubbed version you want to review.'}</p>
+        <p className="modal-intro">{generationMode === 'sarvam' ? 'Upload your source once and choose one or more target languages for Sarvam.' : 'Upload the original video and the dubbed version you want to review.'}</p>
 
         <label className="field-label">Video name <span>AUTOMATIC</span><input className="text-input" value={projectName} readOnly aria-readonly="true" /></label>
         <label className="field-label">Save in folder<select value={projectFolderId} onChange={event=>setProjectFolderId(event.target.value)}><option value="">No folder</option>{folders.map(folder=><option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label>
-        <div className="language-fields"><label className="field-label">Source language<select value={source} disabled={busy} onChange={e=>{setSource(e.target.value);setProjectName(`${e.target.value} to ${target}`);if(preparedOriginalBlobUrl){setSpeakerCount('');setSpeakerCountSource('');setSpeakerDetection(null);setSpeakerDetectionAttempted(false);setSpeakerDetectionError('')}}}>{['Hindi','English','Marathi','Bengali','Gujarati','Tamil','Telugu','Kannada','Punjabi','Malayalam','Odia','Assamese','Urdu','Sanskrit','Nepali'].map(language=><option key={language}>{language}</option>)}</select></label><label className="field-label">Target language<select value={target} disabled={busy} onChange={e=>{setTarget(e.target.value);setProjectName(`${source} to ${e.target.value}`)}}>{languages.map(language=><option key={language}>{language}</option>)}</select></label></div>
+        <div className="language-fields"><label className="field-label">Source language<select value={source} disabled={busy} onChange={e=>{const nextSource=e.target.value;const nextTargets=targetLanguages.filter(language=>language!==nextSource);if(!nextTargets.length)nextTargets.push(languages.find(language=>language!==nextSource)||'Tamil');setSource(nextSource);setTargetLanguages(nextTargets);setTarget(nextTargets[0]);setProjectName(`${nextSource} to ${nextTargets.join(', ')}`);if(preparedOriginalB2Key){setSpeakerCount('');setSpeakerCountSource('');setSpeakerDetection(null);setSpeakerDetectionAttempted(false);setSpeakerDetectionError('')}}}>{['Hindi','English','Marathi','Bengali','Gujarati','Tamil','Telugu','Kannada','Punjabi','Malayalam','Odia','Assamese','Urdu','Sanskrit','Nepali'].map(language=><option key={language}>{language}</option>)}</select></label>{generationMode === 'sarvam' ? <div className="field-label target-languages-field"><span>Target languages</span><div className="video-manager-language-options">{languages.filter(language=>language!==source).map(language=><label key={language} className={`video-manager-language-option${targetLanguages.includes(language)?' selected':''}`}><input type="checkbox" checked={targetLanguages.includes(language)} disabled={busy} onChange={event=>{const nextTargets=event.target.checked?[...targetLanguages,language]:targetLanguages.filter(item=>item!==language);setTargetLanguages(nextTargets);if(nextTargets.length){setTarget(nextTargets[0]);setProjectName(`${source} to ${nextTargets.join(', ')}`)}}}/><span>{targetLanguages.includes(language)?<Check size={11}/>:null}</span>{language}</label>)}</div><small>Select one or more languages. Sarvam receives the source once for this job.</small></div> : <label className="field-label">Target language<select value={target} disabled={busy} onChange={e=>{setTarget(e.target.value);setProjectName(`${source} to ${e.target.value}`)}}>{languages.map(language=><option key={language}>{language}</option>)}</select></label>}</div>
         {generationMode === 'sarvam' && <div className="field-label">
           <label htmlFor="speaker-count">Number of speakers in the source audio</label>
           <input id="speaker-count" className="text-input" type="number" min="1" step="1" inputMode="numeric" value={speakerCount} onChange={event=>{setSpeakerCount(event.target.value);setSpeakerCountSource(event.target.value ? 'Manual' : '')}} placeholder="For example, 2"/>
           {speakerDetection && <>
             <div className="speaker-provider-results" role="group" aria-label="Choose a speaker-count result">
               <p>These are provider estimates, not ground truth. Choose one or enter the count manually; your selection is sent to Sarvam.</p>
-              {(['Gemini', 'Deepgram'] as const).map(provider => {
-                const outcome = provider === 'Gemini' ? speakerDetection.gemini : speakerDetection.deepgram;
+              {(() => {
+                const outcome = speakerDetection.deepgram;
                 const result = outcome.result;
-                return <section key={provider} className="speaker-provider-result">
-                  <b>{provider}</b>
+                return <section className="speaker-provider-result">
+                  <b>Deepgram</b>
                   {result ? <>
                     {result.speakerCount > 0
-                      ? <button type="button" className="secondary-btn" aria-pressed={speakerCountSource === provider} onClick={()=>chooseSpeakerEstimate(provider, result)}>
-                        Use {provider}: {result.speakerCount} speaker{result.speakerCount === 1 ? '' : 's'}
+                      ? <button type="button" className="secondary-btn" aria-pressed={speakerCountSource === 'Deepgram'} onClick={()=>chooseSpeakerEstimate('Deepgram', result)}>
+                        Use Deepgram: {result.speakerCount} speaker{result.speakerCount === 1 ? '' : 's'}
                       </button>
                       : <small role="status">No speech turns were detected; this result cannot be selected.</small>}
                     <small>{result.segments.length} labeled speech turns · {result.model}{result.speakers.length ? ` · ${result.speakers.map(speaker=>`${speaker.id}: ${speaker.turnCount} turns, first at ${formatTime(speaker.firstSeenSeconds)}`).join('; ')}` : ''}{result.note ? ` · ${result.note}` : ''}</small>
                   </> : <small role="status">{outcome.error || 'No result returned.'}</small>}
                 </section>;
-              })}
+              })()}
             </div>
             {speakerCountSource && <small role="status">Selected: {speakerCountSource}{speakerCount ? ` · ${speakerCount} speakers` : ''}. You can still edit the count above.</small>}
           </>}
-          {speakerDetectionError && <small role="alert">Both provider checks could not complete: {speakerDetectionError} Enter the number manually; the next step will use your count.</small>}
-          {!speakerDetection && !speakerDetectionError && <small>Gemini and Deepgram will independently label speech turns. Choose either result or enter the count yourself.</small>}
+          {speakerDetectionError && <small role="alert">Deepgram speaker detection could not complete: {speakerDetectionError} Enter the number manually; the next step will use your count.</small>}
+          {!speakerDetection && !speakerDetectionError && <small>Deepgram estimates the number of speakers. You can choose its result or enter the count manually.</small>}
         </div>}
         <div className="video-upload-grid">
           <label className="upload-box">
-            <input type="file" accept="video/*,audio/*" disabled={busy || Boolean(preparedOriginalBlobUrl)} onChange={e=>{setOriginalFile(e.target.files?.[0] ?? null);setPreflight(null);setSpeakerCount('');setSpeakerCountSource('');setSpeakerDetection(null);setSpeakerDetectionAttempted(false);setSpeakerDetectionError('')}}/>
+            <input type="file" accept="video/*,audio/*" disabled={busy || Boolean(preparedOriginalB2Key)} onChange={e=>{setOriginalFile(e.target.files?.[0] ?? null);setPreflight(null);setSpeakerCount('');setSpeakerCountSource('');setSpeakerDetection(null);setSpeakerDetectionAttempted(false);setSpeakerDetectionError('')}}/>
             <span className="upload-icon"><Upload size={19}/></span>
             <b>{originalFile?.name || 'Choose original video'}</b>
-            <small>{preparedOriginalBlobUrl ? 'Uploaded privately · cancel and delete it before choosing another source' : originalFile ? `${(originalFile.size/1024/1024).toFixed(1)} MB · selected, not uploaded` : 'Source language audio/video'}</small>
+            <small>{preparedOriginalB2Key ? 'Uploaded privately to Backblaze B2 · cancel and delete it before choosing another source' : originalFile ? `${(originalFile.size/1024/1024).toFixed(1)} MB · selected, not uploaded` : 'Source language audio/video'}</small>
             <span className="upload-formats"><FileAudio size={12}/> MP4, MOV, MP3, WAV</span>
           </label>
           {generationMode==='existing' && <label className="upload-box">
@@ -1960,11 +1962,11 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
             <span className="upload-formats"><FileAudio size={12}/> MP4, MOV, MP3, WAV</span>
           </label>}
         </div>
-        <div className="privacy-note"><ShieldCheck size={15}/><span>{generationMode==='sarvam' ? 'Before dubbing, Gemini and Deepgram independently analyze the source audio for speaker turns. Their estimates can be wrong: choose either result or enter the count manually. The selected count is sent to Sarvam. Extracted audio is sent to both providers and Deepgram usage may be billable. Canceling deletes the temporary source from Vercel Blob; provider work already accepted may continue. Then Saaras transcribes both tracks. Gemini listens to both tracks, and a local scan flags long freezes and black screens.' : 'Sarvam Saaras transcribes both tracks. Gemini compares their meaning and listens for audible speech and audio-quality issues. A local scan also flags long freezes and black screens in the dub.'}</span></div>
-        {preflight && <div className="preflight-card" role="status"><b>Preflight passed · {preflight.geminiModel} and storage checked</b><span>{generationMode === 'sarvam' && speakerDetectionAttempted ? 'The source has been uploaded privately. Review or correct the speaker count, then confirm to start Sarvam.' : 'Your media has not been uploaded or sent to Sarvam yet. Confirm below to continue.'}</span><span>Estimated Blob space needed: {(preflight.storage.requiredBytes/1024/1024).toFixed(1)} MB including reserve. Available: {(preflight.storage.availableBytes/1024/1024).toFixed(1)} MB.</span>{preflight.cleanupNeeded ? <span className="preflight-warning">To make room, confirmation will delete inactive video/audio files from earlier jobs. Reports and active jobs are kept; old video playback/download links will stop working.</span> : preparedOriginalBlobUrl ? <span>Storage preparation is complete; no further cleanup is needed.</span> : <span>No old media needs to be cleared.</span>}<small>{preflight.limitations} This check uses a small Gemini request; Sarvam credits are not checked or reserved. Check Sarvam Dashboard → Billing before confirming.</small></div>}
-        {busy && !checkingReadiness && <div className="analysis-progress" role="status" aria-live="polite"><div className="progress-heading"><b>{analysisProgress.stage || 'Preparing your analysis'}</b><span>{Math.min(100, analysisProgress.percent)}%</span></div><div className="progress-track" role="progressbar" aria-label="Analysis progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={analysisProgress.percent}><span style={{width: `${analysisProgress.percent}%`}} /></div><div className="progress-meta"><span>Elapsed {formatDuration(elapsedSeconds)}</span><b>{remainingEstimate(estimatedRange, elapsedSeconds)}</b></div><small>Time is an estimate; Sarvam dubbing, Saaras transcription, and Gemini review can take several minutes.</small></div>}
+        <div className="privacy-note"><ShieldCheck size={15}/><span>{generationMode==='sarvam' ? 'Deepgram analyzes the source audio for speaker turns. Its estimate can be wrong: choose it or enter the count manually. The selected count is sent to Sarvam. Extracted audio is sent to Deepgram and usage may be billable. Canceling deletes the temporary source and cache from Backblaze B2; provider work already accepted may continue. Saaras transcribes the source and each dub; Gemini reviews the tracks and a local scan flags long freezes and black screens.' : 'Sarvam Saaras transcribes both tracks. Gemini compares their meaning and listens for audible speech and audio-quality issues. A local scan also flags long freezes and black screens in the dub.'}</span></div>
+        {preflight && <div className="preflight-card" role="status"><b>Preflight passed · {preflight.geminiModel} and B2 storage checked</b><span>{generationMode === 'sarvam' && speakerDetectionAttempted ? 'The source has been uploaded privately to B2. Review or correct the speaker count, then confirm to start Sarvam.' : 'Your media has not been uploaded or sent to Sarvam yet. Confirm below to continue.'}</span><span>Estimated B2 space needed: {(preflight.storage.requiredBytes/1024/1024).toFixed(1)} MB including reserve. Available: {(preflight.storage.availableBytes/1024/1024).toFixed(1)} MB.</span>{preflight.cleanupNeeded ? <span className="preflight-warning">Expired B2 files will be removed before the upload; active jobs and reports within their 7-day retention are kept.</span> : preparedOriginalB2Key ? <span>Storage preparation is complete; no further cleanup is needed.</span> : <span>No expired files need to be cleared.</span>}<small>{preflight.limitations} This check uses a small Gemini request; Sarvam credits are not checked or reserved. Check Sarvam Dashboard → Billing before confirming.</small></div>}
+        {busy && !checkingReadiness && <div className="analysis-progress" role="status" aria-live="polite"><div className="progress-heading"><b>{analysisProgress.stage || 'Preparing your analysis'}</b><span>{Math.max(0, Math.min(100, analysisProgress.percent))}%</span></div><div className="progress-track" role="progressbar" aria-label="Analysis progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, analysisProgress.percent))}><span style={{width: `${Math.max(0, Math.min(100, analysisProgress.percent))}%`}} /></div><div className="progress-meta"><span>Elapsed {formatDuration(elapsedSeconds)}</span><b>{remainingEstimate(estimatedRange, elapsedSeconds)}</b></div><small>Time is an estimate; Sarvam dubbing, Saaras transcription, and Gemini review can take several minutes.</small></div>}
         {canCancelSpeakerCheck && <button type="button" className="secondary-btn speaker-cancel-button" onClick={()=>void closeNewProjectModal()} disabled={cancelingSpeakerCheck}>{cancelingSpeakerCheck ? 'Cancelling and deleting temporary upload…' : 'Cancel speaker check and delete upload'}</button>}
-        <button className="primary-btn modal-submit" type="submit" disabled={busy}>{busy?<><span className="spinner"/> {checkingReadiness?'Checking providers…':analysisProgress.stage?.toLowerCase().includes('storage')?'Checking storage…':/speaker|diariz/i.test(analysisProgress.stage)?'Checking speakers…':generationMode==='sarvam'&&analysisProgress.percent<74?'Preparing / generating dub…':'AI listening & comparing…'}</>:<>{preflight ? generationMode === 'sarvam' && !speakerDetectionAttempted ? (preflight.cleanupNeeded && !preparedOriginalBlobUrl ? 'Clear old media & detect speakers' : 'Upload & detect speakers') : generationMode === 'sarvam' && speakerDetectionError ? 'Use manual count & start Sarvam' : preflight.cleanupNeeded && !preparedOriginalBlobUrl ? 'Clear old media & start' : generationMode === 'sarvam' ? `Confirm ${speakerCount || 'speaker'} & start Sarvam` : 'Confirm & start job' : 'Check readiness first'} <ArrowRight size={15}/></>}</button>
+        <button className="primary-btn modal-submit" type="submit" disabled={busy}>{busy?<><span className="spinner"/> {checkingReadiness?'Checking providers…':analysisProgress.stage?.toLowerCase().includes('storage')?'Checking storage…':/speaker|diariz/i.test(analysisProgress.stage)?'Checking speakers…':generationMode==='sarvam'&&analysisProgress.percent<74?'Preparing / generating dubs…':'AI listening & comparing…'}</>:<>{preflight ? generationMode === 'sarvam' && !speakerDetectionAttempted ? (preflight.cleanupNeeded && !preparedOriginalB2Key ? 'Clear expired data & detect speakers' : 'Upload to B2 & detect speakers') : generationMode === 'sarvam' && speakerDetectionError ? 'Use manual count & start Sarvam' : preflight.cleanupNeeded && !preparedOriginalB2Key ? 'Clear expired data & start' : generationMode === 'sarvam' ? `Confirm ${speakerCount || 'speaker'} · ${targetLanguages.length} language${targetLanguages.length === 1 ? '' : 's'} & start` : 'Confirm & start job' : 'Check readiness first'} <ArrowRight size={15}/></>}</button>
       </form></div>}      {details && <div className={reportPage ? "report-page-backdrop" : "modal-backdrop"} onMouseDown={e=>{if(!reportPage&&e.target===e.currentTarget){setDetails(null);setReportPage(false)}}}><div className={reportPage ? "report-page-content detail-modal" : "detail-modal"}>{reportPage && <button type="button" className="report-back-button" onClick={()=>{setReportPage(false);setReportDeleteConfirmOpen(false);setDetails(null)}}><ArrowLeft size={16}/> Back to projects</button>}<button className="modal-close icon-btn" onClick={()=>{setDetails(null);setReportPage(false)}} aria-label="Close"><X size={18}/></button><div className="detail-topline"><span className="eyebrow-line"/> DUB VIDEO QA REPORT <span className={`status-pill${report?.findings.length ? ' mistake' : isQaReviewComplete(report) ? ' ready' : details.status==='Failed' || report ? ' failed' : ' in-progress'}`}><i/>{details.status==='Failed' && !report ? 'Failed' : report ? qaReportStatusLabel(report) : (details.isExample ? 'Example' : 'In progress')}</span><div className="archive-actions">{reportPage && !details.isExample && <div className="report-delete-control">{reportDeleteConfirmOpen ? <div className="report-delete-confirm" role="group" aria-label="Confirm project deletion"><span>Delete this project and its saved files?</span><button type="button" onClick={()=>setReportDeleteConfirmOpen(false)} disabled={deletingProjectId===details.jobId}>Cancel</button><button type="button" className="report-delete-confirm-action" onClick={()=>void deleteProject(details)} disabled={deletingProjectId===details.jobId}>{deletingProjectId===details.jobId?"Deleting…":"Delete permanently"}</button></div> : <button type="button" className="report-delete-button" onClick={()=>setReportDeleteConfirmOpen(true)}><Trash2 size={14}/>Delete project</button>}</div>}<button type="button" className="icon-btn" aria-label="Dub output actions" aria-expanded={archiveMenuOpen} onClick={()=>setArchiveMenuOpen(open=>!open)}><MoreHorizontal size={18}/></button>{archiveMenuOpen && <div className="archive-dropdown"><button type="button" onClick={()=>{setRenameProjectValue(details.title);setRenameProjectOpen(true);setArchiveMenuOpen(false)}}><Pencil size={14}/>Rename project</button>{report?.dubbedVideoUrl && <button type="button" onClick={archiveFullReportToB2} disabled={archiveBusy}><ExternalLink size={14}/>{archiveBusy ? 'Saving full report...' : report?.reportB2Key ? 'Ensure Backblaze B2 archive & clear Vercel' : b2Configured ? 'Archive full report to Backblaze B2 & clear Vercel' : 'Archive full report to Backblaze B2'}</button>}{!report?.dubbedVideoUrl && <span>No dubbed output is available.</span>}</div>}</div></div>{renameProjectOpen ? <form className="rename-project-form" onSubmit={saveProjectName}><label><span>Project name</span><input value={renameProjectValue} onChange={event=>setRenameProjectValue(event.target.value)} maxLength={120} required autoFocus /></label><div><button type="submit" disabled={renameProjectBusy}>{renameProjectBusy ? 'Saving…' : 'Save name'}</button><button type="button" onClick={()=>setRenameProjectOpen(false)} disabled={renameProjectBusy}>Cancel</button></div></form> : <h2>{details.title}</h2>}<p className="detail-language">{details.source} source <ArrowRight size={14}/> {details.target} dub <span>·</span> {details.date}</p>{details.status!=='Failed' && <div className="detail-explain">{details.isExample ? <span>This shared, read-only sample previews the project list. No customer video or report is attached.</span> : <span>{audioReviewSummary}</span>}</div>}<div className="detail-section-title"><b>{details.status==='Failed'?'Job failed':details.isExample ? 'Example preview' : 'Automated findings'}</b><span>{details.status==='Failed'?details.isExample ? 'No report attached' : 'QA report unavailable':`${report?.findings.length ?? 0} mistakes`}</span></div>{details.status==='Failed' && <div className="job-failure" role="alert"><AlertCircle size={18}/><div><b>{details.dubbedVideoUrl ? 'QA did not finish, but your dub is safe' : 'The dubbing job did not complete'}</b><p>{details.errorMessage || 'Open the project to load the failure details.'}</p></div></div>}{details.status==='Failed' && (details.originalVideoUrl || details.dubbedVideoUrl) && <div className="failed-dub-available"><div><b>Your original and saved dub are available</b><p>QA failed, but you can still watch and download the videos.</p></div><div className="failed-video-grid">{details.originalVideoUrl && <section><b>Original &middot; {details.source}</b><video controls preload="metadata" src={details.originalVideoUrl}/><a className="secondary-btn" href={details.originalVideoUrl} download={`${details.title.replace(/[^\w-]+/g, '-')}-${details.source.toLowerCase()}-original.mp4`}><ArrowDownToLine size={15}/> Download original</a></section>}{details.dubbedVideoUrl && <section><b>Sarvam dub &middot; {details.target}</b><video controls preload="metadata" src={details.dubbedVideoUrl}/><a className="secondary-btn" href={details.dubbedVideoUrl} download={`${details.title.replace(/[^\w-]+/g, '-')}-${details.target.toLowerCase()}-dub.mp4`}><ArrowDownToLine size={15}/> Download Sarvam dub</a></section>}</div></div>}{(report?.findings ?? []).map((issue,index)=><div className="detail-issue" key={`${issue.title}-${index}`}><div className={cx('severity-mark',issue.severity)}>{issue.severity==='critical'?<Zap size={14}/>:<Activity size={14}/>}</div><div><b>{issue.title}</b><p>{findingDetail(issue)}</p>{(issue.sourceQuote || issue.dubQuote) && <div className="finding-phrases">{issue.sourceQuote && <span><b>Source phrase</b> {issue.sourceQuote}</span>}{issue.dubQuote && <span><b>{issue.evidenceStatus === 'transcript-only' ? 'Dub transcript phrase' : 'Dub phrase heard'}</b> {issue.dubQuote}</span>}{issue.backTranslationQuote && <span><b>Gemini back-translation</b> {issue.backTranslationQuote}</span>}</div>}<small>{issue.category ?? issue.source ?? 'Transcript check'}{issue.source && issue.category ? ` | ${issue.source === 'Transcript checks' || issue.source === 'Gemini transcript cross-check' ? 'Transcript comparison' : issue.source === 'Gemini audio review' ? 'Audio review' : issue.source}` : ''}{issue.evidenceStatus ? ` · ${issue.evidenceStatus === 'cross-checked' ? 'audio and transcript checks found this' : issue.evidenceStatus === 'audio-only' ? 'flagged while listening to the audio' : issue.evidenceStatus === 'visual-only' ? 'possible video issue from local frame scan; check the dub clip' : 'transcript check only · listen to confirm'}` : ''}</small>{(findingTimeRange(issue,report?.originalSegments ?? [],'source').start!==undefined || findingTimeRange(issue,report?.dubbedSegments ?? [],'dub').start!==undefined) && <div className="finding-time-links">{findingTimeRange(issue,report?.originalSegments ?? [],'source').start!==undefined && <button title="Plays from 10 seconds before to 10 seconds after this finding" aria-label={playingClip === clipKey('source-review-video',findingTimeRange(issue,report?.originalSegments ?? [],'source').start!,findingTimeRange(issue,report?.originalSegments ?? [],'source').end) ? 'Pause source clip' : 'Play source clip'} onClick={()=>playSegment('source-review-video',findingTimeRange(issue,report?.originalSegments ?? [],'source').start!,findingTimeRange(issue,report?.originalSegments ?? [],'source').end,true)}>Source {issue.evidenceStatus === 'transcript-only' ? '~' : ''}{formatTime(findingTimeRange(issue,report?.originalSegments ?? [],'source').start!)}{issue.sourceEnd!==undefined ? `–${formatTime(findingTimeRange(issue,report?.originalSegments ?? [],'source').end!)}` : ''} {playingClip === clipKey('source-review-video',findingTimeRange(issue,report?.originalSegments ?? [],'source').start!,findingTimeRange(issue,report?.originalSegments ?? [],'source').end) ? <Pause size={11}/> : <Play size={11}/>}</button>}{findingTimeRange(issue,report?.dubbedSegments ?? [],'dub').start!==undefined && <button title="Plays from 10 seconds before to 10 seconds after this finding" aria-label={playingClip === clipKey('dub-review-video',findingTimeRange(issue,report?.dubbedSegments ?? [],'dub').start!,findingTimeRange(issue,report?.dubbedSegments ?? [],'dub').end) ? 'Pause dub clip' : 'Play dub clip'} onClick={()=>playSegment('dub-review-video',findingTimeRange(issue,report?.dubbedSegments ?? [],'dub').start!,findingTimeRange(issue,report?.dubbedSegments ?? [],'dub').end,true)}>Dub {issue.evidenceStatus === 'transcript-only' ? '~' : ''}{formatTime(findingTimeRange(issue,report?.dubbedSegments ?? [],'dub').start!)}{issue.dubEnd!==undefined ? `–${formatTime(findingTimeRange(issue,report?.dubbedSegments ?? [],'dub').end!)}` : ''} {playingClip === clipKey('dub-review-video',findingTimeRange(issue,report?.dubbedSegments ?? [],'dub').start!,findingTimeRange(issue,report?.dubbedSegments ?? [],'dub').end) ? <Pause size={11}/> : <Play size={11}/>}</button>}</div>}</div></div>)}{report && <><div className="audio-review-grid"><label><b>Original · {report.sourceLanguage}</b><video id="source-review-video" controls preload="metadata" src={report.originalVideoUrl ?? undefined} onPause={()=>setPlayingClip(null)} /></label>{report.dubbedVideoUrl ? <label><b>Dub &middot; {report.targetLanguage}</b><video id="dub-review-video" controls preload="metadata" src={report.dubbedVideoUrl ?? undefined} onPause={()=>setPlayingClip(null)} /></label> : <p className="no-timestamps">Dub media is no longer available.</p>}</div><details className="transcript-details" open><summary>Show transcript evidence (supporting evidence, not the verdict)</summary><div className="transcript-results"><div><b>{report.originalTranscriptionEngine || 'Source'} transcript · {report.sourceLanguage}</b><p>{report.originalTranscript}</p></div><div><b>{report.dubbedTranscriptionEngine || 'Dub'} transcript · {report.targetLanguage}</b><p>{report.dubbedTranscript}</p></div>{report.backTranslation && <div><b>Gemini back-translation of dub transcript to {report.sourceLanguage} (supporting comparison)</b><p>{report.backTranslation}</p></div>}</div>      </details></>}<div className="detail-actions">{report?.generatedBySarvam && sarvamEditorUrl && <a className="primary-btn" href={sarvamEditorUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={15}/> Edit in Sarvam Studio</a>}{report?.generatedBySarvam && report.dubbedVideoUrl && <a className="secondary-btn" href={report.dubbedVideoUrl} download={`${report.project.replace(/[^\w-]+/g, "-")}-${report.targetLanguage.toLowerCase()}-dub.mp4`}><ArrowDownToLine size={15}/> Download Sarvam dub</a>}{report?.dubbedVideoUrl && <button className="secondary-btn" onClick={archiveFullReportToB2} disabled={archiveBusy}><ExternalLink size={15}/>{archiveBusy ? 'Saving to Backblaze B2...' : report?.reportB2Key ? 'Ensure Backblaze B2 archive & clear Vercel' : b2Configured ? 'Archive full report to Backblaze B2' : 'Archive full report to Backblaze B2'}</button>}<button className="secondary-btn" onClick={exportReport}><ArrowDownToLine size={15}/> Export JSON report</button>{(details.status==='Failed' && (details.dubbedAvailable || details.dubbedVideoUrl || /QA request timed out|QA failed|QA returned/i.test(details.errorMessage || '')) ) && <button className="primary-btn" onClick={()=>void retrySavedDubQa(details)} disabled={retryingQaJobId===details.jobId}>{retryingQaJobId===details.jobId ? <><LoaderCircle className="spin" size={15}/> Starting QA retry...</> : <><Activity size={15}/>Retry QA with saved dub</>}</button>}{report?.generatedBySarvam && report.dubbedVideoUrl && details.status!=='Failed' && details.status!=='In progress' && <button className="primary-btn" onClick={()=>void retrySavedDubQa(details)} disabled={retryingQaJobId===details.jobId}><Activity size={15}/>Run QA again</button>}<button className="primary-btn" onClick={()=>{setDetails(null);setReportPage(false)}}><Check size={15}/> Done</button></div></div></div>}
     </ProductDashboardShell>
   );

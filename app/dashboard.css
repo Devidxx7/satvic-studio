@@ -995,7 +995,7 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 .app-shell.product-satvic-fluid .analysis-progress .progress-heading b { color: #20211f !important; }
 .app-shell.product-satvic-fluid .analysis-progress .progress-meta span,
 .app-shell.product-satvic-fluid .analysis-progress small { color: #686963 !important; }
-.app-shell.product-satvic-fluid .analysis-progress .progress-track > span { background: #5950cc !important; }
+.app-shell.product-satvic-fluid .analysis-progress .progress-track > span { background: var(--studio-accent,#66806a) !important; transition: width .2s ease-out; }
 .app-shell.product-satvic-fluid .project-score .outcome-mark { background: #f1f1ef !important; color: #20211f !important; }
 .app-shell.product-satvic-fluid .outcome-mark.failed { background: #fcefee; color: #b94b4b; }
 .app-shell.product-satvic-fluid .status-pill.failed { background: #fcefee; color: #b94b4b; }

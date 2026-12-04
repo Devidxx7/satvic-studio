@@ -120,7 +120,7 @@ create index if not exists qa_jobs_user_created_idx on public.qa_jobs (user_id, 
 create index if not exists qa_jobs_user_channel_created_idx on public.qa_jobs (user_id, channel_id, created_at desc);
 grant select, insert, update, delete on public.qa_jobs to authenticated;
 
--- Optional Backblaze B2 archive for the complete report and both video tracks.
+-- Private Backblaze B2 keys for source, dub, report, and temporary checkpoint storage.
 alter table public.qa_jobs alter column original_blob_url drop not null;
 alter table public.qa_jobs add column if not exists original_b2_key text;
 alter table public.qa_jobs add column if not exists dubbed_b2_key text;

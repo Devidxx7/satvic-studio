@@ -55,19 +55,21 @@ async function deleteAccountBlobs(userId: string, jobs: StoredJob[]) {
 async function deleteAccountB2Objects(userId: string, jobs: StoredJob[], bucket: string) {
   const client = getB2Client();
   const keys = new Set(jobs.flatMap(job => [job.original_b2_key, job.dubbed_b2_key, job.report_b2_key]).filter((key): key is string => Boolean(key)));
-  let continuationToken: string | undefined;
-  do {
-    const page = await client.send(new ListObjectsV2Command({
-      Bucket: bucket,
-      Prefix: `satvic-archive/${userId}/`,
-      ContinuationToken: continuationToken,
-    }));
-    for (const object of page.Contents || []) {
-      if (object.Key) keys.add(object.Key);
-    }
-    if (page.IsTruncated && !page.NextContinuationToken) throw new Error('Backblaze returned another page without a continuation token.');
-    continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
-  } while (continuationToken);
+  for (const prefix of [`satvic-studio/${userId}/`, `satvic-archive/${userId}/`]) {
+    let continuationToken: string | undefined;
+    do {
+      const page = await client.send(new ListObjectsV2Command({
+        Bucket: bucket,
+        Prefix: prefix,
+        ContinuationToken: continuationToken,
+      }));
+      for (const object of page.Contents || []) {
+        if (object.Key) keys.add(object.Key);
+      }
+      if (page.IsTruncated && !page.NextContinuationToken) throw new Error('Backblaze returned another page without a continuation token.');
+      continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (continuationToken);
+  }
   keys.add(`user-notifications/${userId}.json`);
 
   const allKeys = [...keys];

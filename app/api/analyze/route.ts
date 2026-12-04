@@ -4,7 +4,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import ffmpegPath from 'ffmpeg-static';
-import { del as deleteBlob, get as getBlob } from '@vercel/blob';
+import { get as getBlob } from '@vercel/blob';
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { updateAnalysisProgress } from './progress-store';
 import { put } from '@vercel/blob';
 import { createClient } from '../../../lib/supabase/server';
@@ -14,7 +15,9 @@ import { appUrl } from '../../../lib/app-url';
 import { hasSupportedTranscriptEvidence, locateTranscriptQuote, transcriptContainsQuote } from '../../../lib/qa/transcript-review';
 import { LOW_CONFIDENCE_NO_FINDINGS_WARNING } from '../../../lib/qa/review-status';
 import { isChannelId, type ChannelId } from '../../../features/products/registry';
-import { channelJobPath } from '../../../lib/products/channel-scope';
+import { getB2Client, getB2Config } from '../../../lib/b2/client';
+import { channelB2JobPrefix, channelB2Prefix, isChannelB2Key } from '../../../lib/b2/job-paths';
+import { createHash } from 'node:crypto';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -75,6 +78,30 @@ type QaCheckpoint = {
   transcriptCrossCheckError?: string | null;
 };
 type Json = Record<string, any>;
+
+function isB2NotFound(error: unknown) {
+  if (!error || typeof error !== 'object') return false;
+  const value = error as { name?: unknown; $metadata?: { httpStatusCode?: number } };
+  return value.name === 'NoSuchKey' || value.$metadata?.httpStatusCode === 404;
+}
+
+async function readB2Object(key: string): Promise<Buffer | null> {
+  try {
+    const config = getB2Config();
+    const response = await getB2Client().send(new GetObjectCommand({ Bucket: config.bucket, Key: key }));
+    if (!response.Body) throw new Error(`Backblaze B2 returned an empty object for ${key}.`);
+    return Buffer.from(await response.Body.transformToByteArray());
+  } catch (error) {
+    if (isB2NotFound(error)) return null;
+    throw error;
+  }
+}
+
+function sourceCachePrefix(userId: string, channelId: ChannelId, sourceKey: string) {
+  const fingerprint = createHash('sha256').update(sourceKey).digest('hex');
+  return `${channelB2Prefix(userId, channelId)}cache/${fingerprint}/`;
+}
+
 const transcriptFindingsSchema = {
   type: 'object',
   properties: {
@@ -582,14 +609,15 @@ export async function POST(request: Request) {
   };
   let progressId = '';
   let historyJobId = '';
-  let historyOriginalUrl = '';
-  let historyDubbedUrl = '';
+  let historyOriginalB2Key = '';
+  let historyDubbedB2Key = '';
   let historyNotificationEmail = '';
   let historyProjectName = '';
   let historySourceLanguage = '';
   let historyTargetLanguage = '';
   let historyUserId = '';
   let historyChannelId: ChannelId | null = null;
+  let sourceCachePath = '';
   let historyManagedByWorkflow = false;
   let historySupabase: any = null;
   const updateWorkflowProgress = async (values: Record<string, unknown>) => {
@@ -599,7 +627,7 @@ export async function POST(request: Request) {
   };
   let checkpoint: QaCheckpoint = {};
   let checkpointSave = Promise.resolve();
-  let checkpointUrl = '';
+  let checkpointKey = '';
   const persistCheckpoint = () => {
     if (!historyJobId || !historySupabase || !historyUserId) return Promise.resolve();
     checkpointSave = checkpointSave.then(async () => {
@@ -608,12 +636,16 @@ export async function POST(request: Request) {
       delete checkpointSnapshot.sourceAudio;
       delete checkpointSnapshot.dubAudio;
       if (!historyChannelId) throw new Error('The saved project has no channel assignment.');
-      const stored = await put(channelJobPath(historyUserId, historyChannelId, `${historyJobId}-qa-checkpoint-${crypto.randomUUID()}.json`), JSON.stringify(checkpointSnapshot), { access: 'private', contentType: 'application/json', addRandomSuffix: false });
-      const previousCheckpointUrl = checkpointUrl;
-      checkpointUrl = stored.url;
-      const { error } = await historySupabase.from('qa_jobs').update({ report_blob_url: checkpointUrl, updated_at: new Date().toISOString() }).eq('id', historyJobId).eq('user_id', historyUserId).eq('channel_id', historyChannelId);
+      const config = getB2Config();
+      const nextCheckpointKey = `${channelB2JobPrefix(historyUserId, historyChannelId, historyJobId)}qa-checkpoints/${crypto.randomUUID()}.json`;
+      await getB2Client().send(new PutObjectCommand({ Bucket: config.bucket, Key: nextCheckpointKey, Body: JSON.stringify(checkpointSnapshot), ContentType: 'application/json' }));
+      const previousCheckpointKey = checkpointKey;
+      checkpointKey = nextCheckpointKey;
+      const { error } = await historySupabase.from('qa_jobs').update({ report_b2_key: checkpointKey, updated_at: new Date().toISOString() }).eq('id', historyJobId).eq('user_id', historyUserId).eq('channel_id', historyChannelId);
       if (error) throw error;
-      if (previousCheckpointUrl && previousCheckpointUrl !== checkpointUrl) await deleteBlob(previousCheckpointUrl).catch(error => console.warn('[api/analyze] Could not remove an old checkpoint blob.', error));
+      if (previousCheckpointKey && previousCheckpointKey !== checkpointKey) {
+        await getB2Client().send(new DeleteObjectCommand({ Bucket: config.bucket, Key: previousCheckpointKey }));
+      }
     });
     return checkpointSave;
   };
@@ -636,26 +668,32 @@ export async function POST(request: Request) {
       historySupabase = workflowAuthorized ? createAdminClient() : await createClient();
       const user = workflowAuthorized ? null : (await historySupabase.auth.getUser()).data.user;
       if (!workflowAuthorized && !user) return NextResponse.json({ error: 'Sign in before saving this analysis.' }, { status: 401 });
-      let savedJobQuery = historySupabase.from('qa_jobs').select('id,user_id,channel_id,original_blob_url,dubbed_blob_url,report_blob_url').eq('id', historyJobId);
+      let savedJobQuery = historySupabase.from('qa_jobs').select('id,user_id,channel_id,original_blob_url,dubbed_blob_url,report_blob_url,original_b2_key,dubbed_b2_key,report_b2_key').eq('id', historyJobId);
       if (!workflowAuthorized && user) savedJobQuery = savedJobQuery.eq('user_id', user.id);
       const { data: savedJob, error: savedJobError } = await savedJobQuery.maybeSingle();
       if (savedJobError) throw savedJobError;
       if (!savedJob) return NextResponse.json({ error: 'This QA project was not found.' }, { status: 404 });
       if (!isChannelId(savedJob.channel_id) || (json.channelId !== undefined && json.channelId !== savedJob.channel_id)) return NextResponse.json({ error: 'The channel does not match this saved QA project.' }, { status: 400 });
       if (workflowAuthorized && (!json.userId || savedJob.user_id !== json.userId)) return NextResponse.json({ error: 'The background QA request did not match this project owner.' }, { status: 403 });
-      if (String(json.originalBlobUrl || '') !== savedJob.original_blob_url || String(json.dubbedBlobUrl || '') !== savedJob.dubbed_blob_url) return NextResponse.json({ error: 'The uploaded media does not match this saved QA project.' }, { status: 400 });
+      if (String(json.originalB2Key || '') !== (savedJob.original_b2_key || '') || String(json.dubbedB2Key || '') !== (savedJob.dubbed_b2_key || '')) return NextResponse.json({ error: 'The uploaded media does not match this saved QA project.' }, { status: 400 });
       historyUserId = savedJob.user_id;
       historyChannelId = savedJob.channel_id;
       historyNotificationEmail = user?.email || String(json.notificationEmail || '');
-      historyOriginalUrl = savedJob.original_blob_url;
-      historyDubbedUrl = savedJob.dubbed_blob_url || '';
-      checkpointUrl = savedJob.report_blob_url || '';
-      if (checkpointUrl) {
+      historyOriginalB2Key = savedJob.original_b2_key || '';
+      historyDubbedB2Key = savedJob.dubbed_b2_key || '';
+      if (!historyChannelId) throw new Error('The saved project has no channel assignment.');
+      if (historyOriginalB2Key) sourceCachePath = sourceCachePrefix(historyUserId, historyChannelId, historyOriginalB2Key);
+      checkpointKey = savedJob.report_b2_key || '';
+      if (checkpointKey || savedJob.report_blob_url) {
         try {
-          const cached = await getBlob(checkpointUrl, { access: 'private' });
-          if (cached) {
-            const cachedBytes = await readBlobStream(cached.stream);
-            const parsed = JSON.parse(new TextDecoder('utf-8').decode(cachedBytes)) as Json;
+          const cachedBytes = checkpointKey
+            ? await readB2Object(checkpointKey)
+            : await (async () => {
+              const cached = await getBlob(savedJob.report_blob_url, { access: 'private' });
+              return cached ? Buffer.from(await readBlobStream(cached.stream)) : null;
+            })();
+          if (cachedBytes) {
+            const parsed = JSON.parse(cachedBytes.toString('utf8')) as Json;
             if (parsed.kind === 'qa-checkpoint') checkpoint = parsed as QaCheckpoint;
             else {
               if (typeof parsed.originalTranscript === 'string' && Array.isArray(parsed.originalSegments)) {
@@ -666,11 +704,11 @@ export async function POST(request: Request) {
                 }
                 if (typeof parsed.backTranslation === 'string' && parsed.backTranslation.trim()) checkpoint.backTranslation = parsed.backTranslation;
               }
-              checkpointUrl = '';
+              checkpointKey = '';
             }
           }
         } catch (error) {
-          checkpointUrl = '';
+          checkpointKey = '';
           console.warn('[api/analyze] Could not load the saved QA checkpoint; recomputing missing stages.', error);
         }
       }
@@ -681,25 +719,34 @@ export async function POST(request: Request) {
     let original: FormDataEntryValue | File | null = form?.get('original') || null;
     let dubbed: FormDataEntryValue | File | null = form?.get('dubbed') || null;
     if (isJson) {
-      const originalBlobUrl = String(json.originalBlobUrl || '');
-      const dubbedBlobUrl = String(json.dubbedBlobUrl || '');
-      if (!originalBlobUrl.startsWith('https://') || !dubbedBlobUrl.startsWith('https://')) return NextResponse.json({ error: 'Both uploaded Blob URLs are required.' }, { status: 400 });
-      const [originalBlob, dubbedBlob] = await Promise.all([
-        // Uploaded media uses unique, immutable Blob URLs, so the CDN cache is
-        // safe here and avoids an origin transfer on every QA run/retry.
-        getBlob(originalBlobUrl, { access: 'private' }),
-        getBlob(dubbedBlobUrl, { access: 'private' }),
-      ]);
-      if (!originalBlob || originalBlob.statusCode !== 200 || !originalBlob.blob.size) return NextResponse.json({ error: 'The original video is missing or empty in Blob storage. Upload the original video again before retrying QA.' }, { status: 409 });
-      if (!dubbedBlob || dubbedBlob.statusCode !== 200 || !dubbedBlob.blob.size) return NextResponse.json({ error: 'The saved dubbed video is missing or empty in Blob storage.' }, { status: 409 });
-      console.info(JSON.stringify({ event: 'qa_media_fetch', stage: 'analysis_inputs', sourceBytes: originalBlob.blob.size, dubbedBytes: dubbedBlob.blob.size }));
-      const [originalBytes, dubbedBytes] = await Promise.all([
-        readBlobStream(originalBlob.stream),
-        readBlobStream(dubbedBlob.stream),
-      ]);
-      if (!originalBytes.byteLength || !dubbedBytes.byteLength) return NextResponse.json({ error: 'One of the videos could not be read from Blob storage. Restore the missing video and retry QA.' }, { status: 409 });
-      original = new File([originalBytes], String(json.originalName || 'source.mp4'), { type: originalBlob.blob.contentType || 'video/mp4' });
-      dubbed = new File([dubbedBytes], 'dub.mp4', { type: dubbedBlob.blob.contentType || 'video/mp4' });
+      const originalB2Key = String(json.originalB2Key || '');
+      const dubbedB2Key = String(json.dubbedB2Key || '');
+      if (originalB2Key && dubbedB2Key) {
+        if (!historyUserId || !historyChannelId || !isChannelB2Key(originalB2Key, historyUserId, historyChannelId)
+          || !isChannelB2Key(dubbedB2Key, historyUserId, historyChannelId)) {
+          return NextResponse.json({ error: 'Both B2 media keys must belong to this saved channel project.' }, { status: 403 });
+        }
+        const [originalBytes, dubbedBytes] = await Promise.all([readB2Object(originalB2Key), readB2Object(dubbedB2Key)]);
+        if (!originalBytes?.byteLength) return NextResponse.json({ error: 'The original video is missing or empty in Backblaze B2. Upload it again before retrying QA.' }, { status: 409 });
+        if (!dubbedBytes?.byteLength) return NextResponse.json({ error: 'The saved dubbed video is missing or empty in Backblaze B2.' }, { status: 409 });
+        console.info(JSON.stringify({ event: 'qa_media_fetch', stage: 'analysis_inputs', sourceBytes: originalBytes.byteLength, dubbedBytes: dubbedBytes.byteLength }));
+        original = new File([Uint8Array.from(originalBytes)], String(json.originalName || 'source.mp4'), { type: 'video/mp4' });
+        dubbed = new File([Uint8Array.from(dubbedBytes)], 'dub.mp4', { type: 'video/mp4' });
+      } else {
+        const originalBlobUrl = String(json.originalBlobUrl || '');
+        const dubbedBlobUrl = String(json.dubbedBlobUrl || '');
+        if (!originalBlobUrl.startsWith('https://') || !dubbedBlobUrl.startsWith('https://')) return NextResponse.json({ error: 'Both B2 media keys are required.' }, { status: 400 });
+        const [originalBlob, dubbedBlob] = await Promise.all([
+          getBlob(originalBlobUrl, { access: 'private' }),
+          getBlob(dubbedBlobUrl, { access: 'private' }),
+        ]);
+        if (!originalBlob || originalBlob.statusCode !== 200 || !originalBlob.blob.size) return NextResponse.json({ error: 'The legacy original video is missing from Blob storage.' }, { status: 409 });
+        if (!dubbedBlob || dubbedBlob.statusCode !== 200 || !dubbedBlob.blob.size) return NextResponse.json({ error: 'The legacy dubbed video is missing from Blob storage.' }, { status: 409 });
+        const [originalBytes, dubbedBytes] = await Promise.all([readBlobStream(originalBlob.stream), readBlobStream(dubbedBlob.stream)]);
+        if (!originalBytes.byteLength || !dubbedBytes.byteLength) return NextResponse.json({ error: 'One of the legacy videos could not be read from Blob storage.' }, { status: 409 });
+        original = new File([originalBytes], String(json.originalName || 'source.mp4'), { type: originalBlob.blob.contentType || 'video/mp4' });
+        dubbed = new File([dubbedBytes], 'dub.mp4', { type: dubbedBlob.blob.contentType || 'video/mp4' });
+      }
     }
     const sourceLanguage = String(form?.get('sourceLanguage') || json.sourceLanguage || 'Hindi');
     const targetLanguage = String(form?.get('targetLanguage') || json.targetLanguage || 'Tamil');
@@ -729,6 +776,15 @@ export async function POST(request: Request) {
 
     let originalResult = checkpoint.originalResult;
     let dubbedResult = checkpoint.dubbedResult;
+    const sourceLanguageCacheKey = sourceLanguage.toLowerCase().replace(/[^\w-]+/g, '-');
+    if (!originalResult && sourceCachePath) {
+      const cachedTranscript = await readB2Object(`${sourceCachePath}saaras-source-transcript-${sourceLanguageCacheKey}.json`);
+      if (cachedTranscript) {
+        originalResult = JSON.parse(cachedTranscript.toString('utf8')) as Transcript;
+        if (originalResult.engine !== 'Sarvam Saaras v4') throw new Error('The cached source transcript has an unexpected transcription engine.');
+        checkpoint.originalResult = originalResult;
+      }
+    }
     if (dubbedResult && dubbedResult.engine !== 'Sarvam Saaras v4') dubbedResult = checkpoint.dubbedResult = undefined;
     if (reviewOnly && (originalResult?.engine !== 'Sarvam Saaras v4' || dubbedResult?.engine !== 'Sarvam Saaras v4' || !originalResult?.transcript.trim() || !dubbedResult?.transcript.trim())) {
       return NextResponse.json({ error: 'Saved Saaras transcripts for both tracks are not available. QA was not started, and no new transcription was requested.' }, { status: 409 });
@@ -811,7 +867,14 @@ export async function POST(request: Request) {
       const originalCallbacks = transcriptionJobCallbacks('original');
       const dubbedCallbacks = transcriptionJobCallbacks('dubbed');
       const [newOriginalResult, newDubResult] = await Promise.all([
-        originalResult ? Promise.resolve(originalResult) : transcribeWithSarvam(original, source.sarvam, key, checkpoint.originalTranscriptionJobId, originalCallbacks.onJobStarted, originalCallbacks.onJobFailed).then(async result => { originalResult = result; checkpoint.originalResult = result; delete checkpoint.originalTranscriptionJobId; await persistCheckpoint(); return result; }),
+        originalResult ? Promise.resolve(originalResult) : transcribeWithSarvam(original, source.sarvam, key, checkpoint.originalTranscriptionJobId, originalCallbacks.onJobStarted, originalCallbacks.onJobFailed).then(async result => {
+          originalResult = result;
+          checkpoint.originalResult = result;
+          delete checkpoint.originalTranscriptionJobId;
+          await persistCheckpoint();
+          if (sourceCachePath) await getB2Client().send(new PutObjectCommand({ Bucket: getB2Config().bucket, Key: `${sourceCachePath}saaras-source-transcript-${sourceLanguageCacheKey}.json`, Body: JSON.stringify(result), ContentType: 'application/json' }));
+          return result;
+        }),
         dubbedResult ? Promise.resolve(dubbedResult) : transcribeWithSarvam(dubbed, target.sarvam, key, checkpoint.dubbedTranscriptionJobId, dubbedCallbacks.onJobStarted, dubbedCallbacks.onJobFailed).then(async result => { dubbedResult = result; checkpoint.dubbedResult = result; delete checkpoint.dubbedTranscriptionJobId; await persistCheckpoint(); return result; }),
       ]);
       originalResult = newOriginalResult;
@@ -822,9 +885,17 @@ export async function POST(request: Request) {
     markStage('Preparing transcript and audio evidence');
     updateAnalysisProgress(progressId, stage, 66);
     let backTranslation = '';
+    let cachedSourceAudio = checkpoint.sourceAudio;
+    if (!cachedSourceAudio && sourceCachePath) {
+      const cachedAudio = await readB2Object(`${sourceCachePath}source-audio-review.json`);
+      if (cachedAudio) cachedSourceAudio = JSON.parse(cachedAudio.toString('utf8')) as CompactAudio;
+    }
     const [sourceAudio, dubAudio] = checkpoint.sourceAudio && checkpoint.dubAudio
       ? [checkpoint.sourceAudio, checkpoint.dubAudio] as const
-      : await Promise.all([extractCompactAudio(original), extractCompactAudio(dubbed)]);
+      : await Promise.all([cachedSourceAudio ? Promise.resolve(cachedSourceAudio) : extractCompactAudio(original), extractCompactAudio(dubbed)]);
+    if (!cachedSourceAudio && sourceCachePath) {
+      await getB2Client().send(new PutObjectCommand({ Bucket: getB2Config().bucket, Key: `${sourceCachePath}source-audio-review.json`, Body: JSON.stringify(sourceAudio), ContentType: 'application/json' }));
+    }
     checkpoint.sourceAudio = sourceAudio;
     checkpoint.dubAudio = dubAudio;
     await persistCheckpoint();
@@ -1010,17 +1081,26 @@ export async function POST(request: Request) {
       semanticReviewEngine: process.env.GEMINI_API_KEY ? `${[...transcriptModelsUsed].join(', ') || process.env.GEMINI_TRANSCRIPT_REVIEW_MODEL || process.env.GEMINI_MODEL || 'gemini-3.8-flash'} transcript review` : null,
       disclaimer: 'The AI listens to both audio tracks and reports suspected issues with time ranges. Treat these as review findings, not a guarantee: speech recognition and audio models can miss mistakes or infer words incorrectly.',
     };
-    let reportBlobUrl = '';
+    let reportB2Key = '';
     if (historyJobId && historySupabase) {
-      report.originalVideoUrl = historyOriginalUrl;
-      report.dubbedVideoUrl = historyDubbedUrl;
       if (!historyChannelId) throw new Error('The saved project has no channel assignment.');
-      const stored = await put(channelJobPath(historyUserId, historyChannelId, `${crypto.randomUUID()}-qa-report.json`), JSON.stringify(report), { access: 'private', contentType: 'application/json', addRandomSuffix: true });
-      reportBlobUrl = stored.url;
+      const mediaPath = `/api/jobs/${encodeURIComponent(historyJobId)}/b2/media?channelId=${encodeURIComponent(historyChannelId)}`;
+      if (historyOriginalB2Key) report.originalVideoUrl = `${mediaPath}&track=source`;
+      if (historyDubbedB2Key) report.dubbedVideoUrl = `${mediaPath}&track=dub`;
+      reportB2Key = `${channelB2JobPrefix(historyUserId, historyChannelId, historyJobId)}reports/${crypto.randomUUID()}-qa-report.json`;
+      report.originalB2Key = historyOriginalB2Key || null;
+      report.dubbedB2Key = historyDubbedB2Key || null;
+      report.reportB2Key = reportB2Key;
+      const config = getB2Config();
+      await getB2Client().send(new PutObjectCommand({ Bucket: config.bucket, Key: reportB2Key, Body: JSON.stringify(report), ContentType: 'application/json' }));
       const reviewWarning = report.reviewComplete ? null : `QA review incomplete: ${transcriptCrossCheckError || reviewCoverageWarnings.join(' ') || 'The transcript cross-check or timing coverage did not complete.'}`;
-      await historySupabase.from('qa_jobs').update({ report_blob_url: stored.url, status: 'completed', workflow_stage: 'completed', voice_review_completed: checkpoint.audioReviewComplete === true, transcript_review_completed: transcriptCrossCheckAvailable, issue_count: combinedFindings.length, error_message: reviewWarning, updated_at: new Date().toISOString() }).eq('id', historyJobId).eq('channel_id', historyChannelId);
-      if (checkpointUrl) {
-        await deleteBlob(checkpointUrl).catch(error => console.warn('[api/analyze] Could not remove the completed QA checkpoint.', error));
+      const { error: reportSaveError } = await historySupabase.from('qa_jobs')
+        .update({ report_b2_key: reportB2Key, report_blob_url: null, status: 'completed', workflow_stage: 'completed', voice_review_completed: checkpoint.audioReviewComplete === true, transcript_review_completed: transcriptCrossCheckAvailable, issue_count: combinedFindings.length, error_message: reviewWarning, updated_at: new Date().toISOString() })
+        .eq('id', historyJobId)
+        .eq('channel_id', historyChannelId);
+      if (reportSaveError) throw reportSaveError;
+      if (checkpointKey && checkpointKey !== reportB2Key) {
+        await getB2Client().send(new DeleteObjectCommand({ Bucket: config.bucket, Key: checkpointKey }));
       }
       if (!historyManagedByWorkflow) await sendGmailJobEmail({
         to: historyNotificationEmail,
@@ -1033,7 +1113,7 @@ export async function POST(request: Request) {
       });
     }
     const responseHeaders = new Headers();
-    if (historyJobId) responseHeaders.set('x-satvic-report-blob-url', reportBlobUrl);
+    if (historyJobId) responseHeaders.set('x-satvic-report-b2-key', reportB2Key);
     return NextResponse.json(report, { headers: responseHeaders });
   } catch (error) {
     console.info(`[api/analyze] stage=${stage} failedAfterMs=${Date.now() - stageStartedAt}`);

@@ -18,8 +18,8 @@ export async function GET(request: Request) {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return Response.json({ error: 'Sign in to view your project history.' }, { status: 401 });
-    const jobFields = 'id, user_id, channel_id, run_id, sarvam_job_id, project_name, original_name, source_language, target_language, video_type, status, workflow_mode, workflow_stage, voice_review_completed, transcript_review_completed, user_reviewed, issue_count, error_message, folder_id, original_blob_url, original_b2_key, dubbed_blob_url, created_at, updated_at';
-    const legacyJobFields = 'id, user_id, channel_id, run_id, project_name, original_name, source_language, target_language, video_type, status, workflow_mode, workflow_stage, voice_review_completed, transcript_review_completed, user_reviewed, issue_count, error_message, folder_id, original_blob_url, original_b2_key, dubbed_blob_url, created_at, updated_at';
+    const jobFields = 'id, user_id, channel_id, run_id, sarvam_job_id, project_name, original_name, source_language, target_language, video_type, status, workflow_mode, workflow_stage, voice_review_completed, transcript_review_completed, user_reviewed, issue_count, error_message, folder_id, original_blob_url, original_b2_key, dubbed_blob_url, dubbed_b2_key, created_at, updated_at';
+    const legacyJobFields = 'id, user_id, channel_id, run_id, project_name, original_name, source_language, target_language, video_type, status, workflow_mode, workflow_stage, voice_review_completed, transcript_review_completed, user_reviewed, issue_count, error_message, folder_id, original_blob_url, original_b2_key, dubbed_blob_url, dubbed_b2_key, created_at, updated_at';
     const [sharedFoldersResult, initialOwnedResult] = await Promise.all([
       supabase.from('qa_folders').select('id').eq('is_shared', true).eq('channel_id', channelId),
       supabase.from('qa_jobs').select(jobFields).eq('user_id', user.id).eq('channel_id', channelId).order('created_at', { ascending: false }).limit(100),
@@ -46,14 +46,14 @@ export async function GET(request: Request) {
       sharedJobs.push(...(sharedJobsResult.data || []));
     }
     const data = [...ownedJobs, ...sharedJobs].sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
-    return Response.json({ jobs: data.map(({ original_blob_url, original_b2_key, dubbed_blob_url, user_id, ...job }) => ({
+    return Response.json({ jobs: data.map(({ original_blob_url, original_b2_key, dubbed_blob_url, dubbed_b2_key, user_id, ...job }) => ({
       ...job,
       sarvam_job_id: user_id === user.id ? job.sarvam_job_id : null,
       read_only: user_id !== user.id,
       original_video_url: original_b2_key
-        ? `/api/jobs/${encodeURIComponent(job.run_id || job.id)}/b2/media?track=source&channelId=${encodeURIComponent(channelId)}`
-        : original_blob_url ? `/api/jobs/media?runId=${encodeURIComponent(job.run_id || job.id)}&url=${encodeURIComponent(original_blob_url)}&channelId=${encodeURIComponent(channelId)}` : null,
-      dubbed_available: Boolean(dubbed_blob_url),
+        ? `/api/jobs/${encodeURIComponent(job.id)}/b2/media?track=source&channelId=${encodeURIComponent(channelId)}`
+        : original_blob_url ? `/api/jobs/media?runId=${encodeURIComponent(job.id)}&url=${encodeURIComponent(original_blob_url)}&channelId=${encodeURIComponent(channelId)}` : null,
+      dubbed_available: Boolean(dubbed_blob_url || dubbed_b2_key),
     })), userEmail: user.email || '', emailNotificationsEnabled: Boolean(process.env.GMAIL_USER?.trim() && process.env.GMAIL_APP_PASSWORD?.trim() && user.email) }, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Could not load project history.';

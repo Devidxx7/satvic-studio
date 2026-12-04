@@ -3,6 +3,7 @@ import { Upload } from '@aws-sdk/lib-storage';
 import { del, get } from '@vercel/blob';
 import { createClient } from '../../../../../lib/supabase/server';
 import { getB2Client, getB2Config } from '../../../../../lib/b2/client';
+import { channelB2JobPrefix } from '../../../../../lib/b2/job-paths';
 import { channelIdFromUrl } from '../../../../../lib/products/channel-scope';
 
 export const runtime = 'nodejs';
@@ -56,7 +57,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ run
     if (job.status !== 'completed') return Response.json({ error: 'Wait until the job is complete before archiving it.' }, { status: 409 });
     const config = getB2Config();
     getB2Client();
-    const prefix = `satvic-archive/${user.id}/${channelId}/${job.id}`;
+    const prefix = channelB2JobPrefix(user.id, channelId, job.id);
     const sourceExtension = job.original_name.match(/\.[a-z\d]{1,8}$/i)?.[0] || '.mp4';
     const assets: Asset[] = [
       { kind: 'source', blobUrl: job.original_blob_url, key: job.original_b2_key || `${prefix}/source${sourceExtension}`, contentType: 'video/mp4' },
