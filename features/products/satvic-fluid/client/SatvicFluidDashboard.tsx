@@ -456,7 +456,8 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
     }, 190);
   };
   const openActiveWorkflow = () => {
-    setProjectName(`${source} to ${target}`);
+    const selectedTargets = generationMode === 'sarvam' ? targetLanguages : [target];
+    setProjectName(selectedTargets.length ? `${source} to ${selectedTargets.join(', ')}` : source);
     setWorkflowProjectError('');
     setWorkflowProjectName('');
     setWorkflowProjectCreating(false);
@@ -1921,7 +1922,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         <p className="modal-intro">{generationMode === 'sarvam' ? 'Upload your source once and choose one or more target languages for Sarvam.' : 'Upload the original video and the dubbed version you want to review.'}</p>
 
         <label className="field-label project-name-field">Video name <span className="automatic-field-badge">AUTOMATIC</span><input className="text-input" value={projectName} readOnly aria-readonly="true" /></label>
-        <label className="field-label">Save in folder<select value={projectFolderId} onChange={event=>setProjectFolderId(event.target.value)}><option value="">No folder</option>{folders.map(folder=><option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label>
+        {!projectFolderId && <label className="field-label">Save in folder<select value={projectFolderId} onChange={event=>setProjectFolderId(event.target.value)}><option value="">No folder</option>{folders.map(folder=><option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label>}
         <LanguagePicker
           sourceLanguage={source}
           sourceOptions={sourceLanguages}
@@ -1947,10 +1948,8 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
           onTargetsChange={nextTargets => {
             if (generationMode === 'sarvam') {
               setTargetLanguages(nextTargets);
-              if (nextTargets.length) {
-                setTarget(nextTargets[0]);
-                setProjectName(`${source} to ${nextTargets.join(', ')}`);
-              }
+              setProjectName(nextTargets.length ? `${source} to ${nextTargets.join(', ')}` : source);
+              if (nextTargets.length) setTarget(nextTargets[0]);
             } else if (nextTargets[0]) {
               setTarget(nextTargets[0]);
               setProjectName(`${source} to ${nextTargets[0]}`);
@@ -2000,7 +1999,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
             <span className="upload-formats"><FileAudio size={12}/> MP4, MOV, MP3, WAV</span>
           </label>}
         </div>
-        <div className="privacy-note"><ShieldCheck size={15}/><span>{generationMode==='sarvam' ? 'Deepgram analyzes the source audio for speaker turns. Its estimate can be wrong: choose it or enter the count manually. The selected count is sent to Sarvam. Extracted audio is sent to Deepgram and usage may be billable. Canceling deletes the temporary source and cache from Backblaze B2; provider work already accepted may continue. Saaras transcribes the source and each dub; Gemini reviews the tracks and a local scan flags long freezes and black screens.' : 'Sarvam Saaras transcribes both tracks. Gemini compares their meaning and listens for audible speech and audio-quality issues. A local scan also flags long freezes and black screens in the dub.'}</span></div>
+        <div className="privacy-note"><ShieldCheck size={15}/><span>{generationMode==='sarvam' ? 'Deepgram estimates speakers; Saaras and Gemini review the audio. Provider usage may be billable.' : 'Sarvam Saaras transcribes both tracks. Gemini compares their meaning and listens for audible speech and audio-quality issues. A local scan also flags long freezes and black screens in the dub.'}</span></div>
         {preflight && <div className="preflight-card" role="status"><b>Preflight passed · {preflight.geminiModel} and B2 storage checked</b><span>{generationMode === 'sarvam' && speakerDetectionAttempted ? 'The source has been uploaded privately to B2. Review or correct the speaker count, then confirm to start Sarvam.' : 'Your media has not been uploaded or sent to Sarvam yet. Confirm below to continue.'}</span><span>Estimated B2 space needed: {(preflight.storage.requiredBytes/1024/1024).toFixed(1)} MB including reserve. Available: {(preflight.storage.availableBytes/1024/1024).toFixed(1)} MB.</span>{preflight.cleanupNeeded ? <span className="preflight-warning">Expired B2 files will be removed before the upload; active jobs and reports within their 7-day retention are kept.</span> : preparedOriginalB2Key ? <span>Storage preparation is complete; no further cleanup is needed.</span> : <span>No expired files need to be cleared.</span>}<small>{preflight.limitations} This check uses a small Gemini request; Sarvam credits are not checked or reserved. Check Sarvam Dashboard → Billing before confirming.</small></div>}
         {busy && !checkingReadiness && <div className="analysis-progress" role="status" aria-live="polite"><div className="progress-heading"><b>{analysisProgress.stage || 'Preparing your analysis'}</b><span>{Math.max(0, Math.min(100, analysisProgress.percent))}%</span></div><div className="progress-track" role="progressbar" aria-label="Analysis progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, analysisProgress.percent))}><span style={{width: `${Math.max(0, Math.min(100, analysisProgress.percent))}%`}} /></div><div className="progress-meta"><span>Elapsed {formatDuration(elapsedSeconds)}</span><b>{remainingEstimate(estimatedRange, elapsedSeconds)}</b></div><small>Time is an estimate; Sarvam dubbing, Saaras transcription, and Gemini review can take several minutes.</small></div>}
         {canCancelSpeakerCheck && <button type="button" className="secondary-btn speaker-cancel-button" onClick={()=>void closeNewProjectModal()} disabled={cancelingSpeakerCheck}>{cancelingSpeakerCheck ? 'Cancelling and deleting temporary upload…' : 'Cancel speaker check and delete upload'}</button>}
