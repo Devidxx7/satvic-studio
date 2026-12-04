@@ -1838,6 +1838,14 @@ body:has(.app-shell.product-satvic-fluid[data-mode=dark]){background-color:#0d11
 .video-manager-language-option input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .video-manager-language-option>span{display:grid;width:14px;height:14px;place-items:center;border:1px solid #ccd4c9;border-radius:4px;background:#fff;color:var(--studio-accent,#42634e)}
 .video-manager-language-option.selected>span{border-color:var(--studio-accent,#42634e)}
+.create-modal .project-name-field{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px}
+.create-modal .project-name-field>.automatic-field-badge{grid-column:2;grid-row:1;justify-self:end;margin:0;padding:4px 7px;border:1px solid #e6e2f2;border-radius:999px;background:#f6f4fb;color:#6d5aa9;font-size:8px;letter-spacing:.08em;line-height:1}
+.create-modal .project-name-field>.text-input{grid-column:1/-1;width:100%}
+.create-modal .target-languages-field>span{margin:0;color:#575561;font-size:10px;font-weight:700;letter-spacing:normal}
+.create-modal .target-languages-field .video-manager-language-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.create-modal .target-languages-field .video-manager-language-option{width:100%;min-width:0;justify-content:flex-start;padding:0 8px;white-space:nowrap;font-size:9px}
+.create-modal .target-languages-field>small{display:block;margin-top:1px;color:#72706e;font-size:9px;line-height:1.35}
+@media(max-width:560px){.create-modal .language-fields{grid-template-columns:1fr}}
 .video-manager-language-count{display:block;margin-top:9px;color:#858d83;font:400 10px "Matter"}
 .video-manager-form-error,.video-manager-form-success{display:flex;align-items:center;gap:7px;margin:0;padding:10px 12px;border-radius:8px;font:400 11px/1.45 "Matter"}
 .video-manager-form-error{border:1px solid #f0d7d4;background:#fff7f5;color:#a4483e}
