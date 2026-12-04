@@ -104,9 +104,6 @@ export async function POST(request: Request) {
     const expectedConfirmation = user.email?.trim() || 'DELETE';
     const isConfirmed = confirmation.toLowerCase() === expectedConfirmation.toLowerCase();
     if (!isConfirmed) return Response.json({ error: `Enter ${user.email ? 'your account email' : 'DELETE'} exactly to confirm deletion.` }, { status: 400 });
-    if (!process.env.BLOB_READ_WRITE_TOKEN) {
-      return Response.json({ error: 'Vercel Blob is not configured, so account files cannot be safely deleted.' }, { status: 503 });
-    }
 
     const admin = createAdminClient();
     const jobs = await loadAccountJobs(admin, user.id);
@@ -115,9 +112,27 @@ export async function POST(request: Request) {
       return Response.json({ error: `Wait for ${activeJobs} active dubbing or QA job${activeJobs === 1 ? '' : 's'} to finish before deleting your account.` }, { status: 409 });
     }
 
-    const { bucket } = getB2Config();
-    await deleteAccountBlobs(user.id, jobs);
-    await deleteAccountB2Objects(user.id, jobs, bucket);
+    const cleanupWarnings: string[] = [];
+    if (process.env.BLOB_READ_WRITE_TOKEN) {
+      try {
+        await deleteAccountBlobs(user.id, jobs);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Unknown Vercel Blob cleanup error.';
+        console.error(`[api/account/delete] Could not delete Vercel Blob files: ${message}`);
+        cleanupWarnings.push('Some Vercel Blob files could not be deleted and may remain in the old storage account.');
+      }
+    } else {
+      cleanupWarnings.push('Vercel Blob files were not deleted because no Blob token is configured.');
+    }
+
+    try {
+      const { bucket } = getB2Config();
+      await deleteAccountB2Objects(user.id, jobs, bucket);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown Backblaze B2 cleanup error.';
+      console.error(`[api/account/delete] Could not delete Backblaze B2 files: ${message}`);
+      cleanupWarnings.push('Some Backblaze B2 files could not be deleted.');
+    }
 
     const { error: jobsError } = await admin.from('qa_jobs').delete().eq('user_id', user.id);
     if (jobsError) throw new Error(`Could not delete account projects: ${jobsError.message}`);
@@ -128,15 +143,10 @@ export async function POST(request: Request) {
 
     const { error: authError } = await admin.auth.admin.deleteUser(user.id);
     if (authError) throw new Error(`Could not remove the sign-in account: ${authError.message}`);
-    return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } });
+    return Response.json({ deleted: true, warnings: cleanupWarnings }, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Account deletion failed.';
     console.error(`[api/account/delete] ${message}`);
-    if (/access denied/i.test(message)) {
-      return Response.json({
-        error: "The configured Vercel Blob token cannot access this account's existing files. Set BLOB_READ_WRITE_TOKEN to a token for the Blob store that owns those files, then retry. Your account has not been deleted.",
-      }, { status: 503 });
-    }
     return Response.json({ error: message }, { status: 500 });
   }
 }

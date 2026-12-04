@@ -243,6 +243,9 @@ export default function ProductDashboardShell({
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Could not delete your account.');
+      const cleanupWarnings = Array.isArray(body.warnings)
+        ? body.warnings.filter((warning: unknown): warning is string => typeof warning === 'string')
+        : [];
       try {
         for (let index = window.localStorage.length - 1; index >= 0; index--) {
           const key = window.localStorage.key(index);
@@ -252,6 +255,9 @@ export default function ProductDashboardShell({
         }
       } catch (error) {
         console.error('Could not clear local Satvic Studio preferences after account deletion.', error);
+      }
+      if (cleanupWarnings.length) {
+        window.alert(`Your account and Supabase history were deleted, but some stored files may remain:\n\n${cleanupWarnings.join('\n')}`);
       }
       window.location.replace('/login');
     } catch (error) {
@@ -406,7 +412,7 @@ export default function ProductDashboardShell({
         >
           <span className="account-delete-icon"><Trash2 size={20}/></span>
           <h2 id="account-delete-title">Delete your account?</h2>
-          <p id="account-delete-description">This permanently deletes your profile, folders, projects, QA reports, and stored video files from Satvic Studio, Vercel Blob, and Backblaze B2. Shared folders you own will also disappear for collaborators.</p>
+          <p id="account-delete-description">This permanently deletes your Satvic Studio profile, folders, projects, QA reports, and sign-in account. Files are removed from storage providers when accessible; files in an inaccessible provider may remain there. Shared folders you own will also disappear for collaborators.</p>
           <p className="account-delete-provider-note">Files already sent to external AI providers may remain under their own retention policies. Active dubbing or QA jobs must finish before deletion.</p>
           <form onSubmit={event => { event.preventDefault(); void confirmAccountDeletion(); }}>
             <label htmlFor="account-delete-confirmation">Type <strong>{confirmationPrompt}</strong> to confirm</label>
