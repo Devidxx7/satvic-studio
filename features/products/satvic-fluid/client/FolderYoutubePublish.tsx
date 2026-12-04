@@ -196,7 +196,7 @@ export default function FolderYoutubePublish({
           <div><span className="section-kicker">EXISTING YOUTUBE VIDEOS</span><h2 id="youtube-publish-title">Publish language tracks</h2><p>This adds Sarvam audio and SRT tracks to your existing videos. It does not upload a new video or change privacy.</p></div>
           <button type="button" className="youtube-publish-close" aria-label="Close" disabled={loading} onClick={() => setOpen(false)}><X size={18}/></button>
         </header>
-        {process.env.NODE_ENV === 'development' && <p className="youtube-publish-dev-note">Development mode — publishing is handled by the configured YouTube Studio worker.</p>}
+        <p className="youtube-publish-dev-note">Development mode — publishing uses the self-hosted YouTube Studio worker.</p>
         {!ready && <div className="youtube-publish-alert"><AlertCircle size={16}/><span>Every dub in this folder must be marked Ready. {notReady.length} project{notReady.length === 1 ? ' is' : 's are'} not Ready.</span></div>}
         {!connected && !loading && <div className="youtube-publish-setup">
           <h3>Attach this YouTube channel</h3>
