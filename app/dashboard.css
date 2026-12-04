@@ -1230,6 +1230,10 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 @media(max-width:900px){.app-shell .folder-overview-grid{grid-template-columns:minmax(270px,.9fr) minmax(0,1.1fr)}}
 @media(max-width:700px){.app-shell .folder-overview-grid{grid-template-columns:1fr;gap:10px;margin-bottom:10px}.app-shell .folder-overview-grid .community-map-global{min-height:340px;padding:15px}.app-shell .folder-overview-grid .community-map-content{grid-template-columns:minmax(0,1.1fr) minmax(130px,.9fr)}.app-shell .folder-overview-grid .community-map-canvas{min-height:245px}.app-shell .folder-overview-empty{min-height:250px}.app-shell .folder-review-calendar{min-height:340px;padding:15px}}
 .app-shell .welcome-actions{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex:none}
+.app-shell .welcome-row.folder-welcome-row{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:12px}
+.app-shell .folder-welcome-row>div:first-child{min-width:0}
+.app-shell .folder-welcome-row h1{margin:0;overflow-wrap:anywhere}
+.app-shell .folder-welcome-row .welcome-actions{width:100%;justify-content:flex-start;flex-wrap:wrap}
 .app-shell.product-satvic-fluid .welcome-actions > .primary-btn{min-height:44px;height:44px;padding:0 16px;gap:9px;font-size:12px;line-height:1}
 .app-shell.product-satvic-fluid .welcome-actions > .primary-btn .sarvam-mark-wrap{width:25px;height:25px}
 .app-shell.product-satvic-fluid .welcome-actions > .primary-btn .sarvam-mark{width:19px;height:19px}
@@ -2163,8 +2167,9 @@ html:has(.app-shell.product-video-manager[data-mode=dark]),body:has(.app-shell.p
 .app-shell.product-satvic-fluid[data-mode=dark] .folder-cost-estimate-trigger{border-color:var(--studio-accent)!important;color:var(--studio-accent)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .folder-cost-estimate-trigger:hover,.app-shell.product-satvic-fluid[data-mode=dark] .folder-cost-estimate-trigger[aria-expanded=true]{border-color:var(--studio-accent)!important;background:var(--studio-dark-hover)!important;color:var(--studio-accent)!important}
 
-.app-shell .folder-youtube-publish-trigger{display:inline-flex;min-height:39px;align-items:center;justify-content:center;gap:7px;padding:0 12px;border:1px solid color-mix(in srgb,var(--studio-accent,#66806a) 30%,var(--studio-line,#e8ece6));border-radius:9px;background:var(--studio-soft,#eef2ed);color:var(--studio-accent-deep,#355442);font:500 11px "Matter";white-space:nowrap;cursor:pointer;transition:background .16s,border-color .16s,transform .16s}
-.app-shell .folder-youtube-publish-trigger:hover{transform:translateY(-1px);border-color:var(--studio-accent,#66806a);background:color-mix(in srgb,var(--studio-accent,#66806a) 12%,#fff)}
+.app-shell .folder-youtube-publish-trigger{display:inline-flex;min-height:39px;align-items:center;justify-content:center;gap:7px;padding:0 12px;border:1px solid #c00;border-radius:9px;background:#c00;color:#fff;font:500 11px "Matter";white-space:nowrap;cursor:pointer;transition:background .16s,border-color .16s,transform .16s}
+.app-shell .folder-youtube-publish-trigger:hover{transform:translateY(-1px);border-color:#a60000;background:#a60000}
+.app-shell .folder-youtube-publish-trigger:focus-visible{outline:2px solid #c00;outline-offset:2px}
 .app-shell .folder-youtube-publish-trigger:disabled{opacity:.55;cursor:not-allowed}
 .youtube-publish-backdrop{position:fixed;z-index:1200;inset:0;display:grid;place-items:center;overflow:auto;padding:20px;background:#18201966;backdrop-filter:blur(4px)}
 .youtube-publish-dialog{display:grid;width:min(670px,calc(100vw - 32px));max-height:min(820px,calc(100vh - 40px));gap:18px;overflow:auto;padding:25px;border:1px solid #e3e9e1;border-radius:17px;background:#fbfcfa;box-shadow:0 24px 70px #1e2c1e30;color:#28352b}
