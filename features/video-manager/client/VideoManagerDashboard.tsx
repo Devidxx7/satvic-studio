@@ -5,6 +5,7 @@ import ProductDashboardShell from '@/features/dashboard/client/ProductDashboardS
 import ChannelLogo from '@/features/products/ChannelLogo';
 import { getChannel, SATVIC_CHANNELS, type ChannelId } from '@/features/products/registry';
 import { VIDEO_MANAGER_LANGUAGES, type VideoManagerVideoType } from '@/features/video-manager/constants';
+import YouTubeChannelAttachment from '@/features/video-manager/client/YouTubeChannelAttachment';
 import {
   ArrowDownToLine, ArrowRight, ArrowUpRight, Ban, Check, CheckCircle2, Clock3,
   ExternalLink, Instagram, Languages, Link2, LoaderCircle, Plus, RefreshCw, Search, Trash2, Youtube,
@@ -277,6 +278,7 @@ export default function VideoManagerDashboard({
     >
       <div className={`video-manager-dashboard${activeView === 'request-status' ? ' video-manager-dashboard-status' : ''}`}>
         {activeView === 'create-job' ? <>
+          <YouTubeChannelAttachment channelId={requestChannelId}/>
           <section className="video-manager-create-card panel" aria-labelledby="video-manager-new-request-title">
             <header className="video-manager-create-heading">
               <div className="video-manager-create-heading-icon"><Plus size={19}/></div>

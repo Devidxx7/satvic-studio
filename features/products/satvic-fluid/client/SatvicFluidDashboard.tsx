@@ -9,6 +9,7 @@ import type { ChannelId } from '@/features/products/registry';
 import IndiaCommunityMapCard, { languagesForIndiaState } from '@/features/dashboard/client/IndiaCommunityMapCard';
 import FolderReviewCalendarCard from '@/features/dashboard/client/FolderReviewCalendarCard';
 import IncomingVideoRequests, { type IncomingVideoProjectFolder, type IncomingVideoRequest } from '@/features/products/satvic-fluid/client/IncomingVideoRequests';
+import FolderYoutubePublish from '@/features/products/satvic-fluid/client/FolderYoutubePublish';
 import {
   Activity, AlertCircle, ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, CalendarDays, Calculator, Check, CheckCheck,
   ChevronLeft, ChevronRight, Clock3, FileAudio, FileText, ExternalLink, Folder, FolderPlus, FolderOpen, Headphones, Languages,
@@ -1810,6 +1811,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
                   <button type="button" className="folder-rename-trigger" onClick={()=>{setRenameFolderName(activeFolder.name);setRenameFolderError('');setRenameFolderOpen(true)}}><Pencil size={14}/> Rename folder</button>
                   <button type="button" className="folder-delete-trigger" onClick={()=>setFolderDeleteConfirmOpen(true)}><Trash2 size={14}/> Delete folder</button>
                 </>}
+                  {activeFolder?.is_owner && isSarvamWorkflow && activeFolderId !== ALL_VIDEOS_FOLDER_ID && <FolderYoutubePublish folderId={activeFolder.id} channelId={productId} projects={folderProjects}/>}
                 <button ref={costEstimateButtonRef} type="button" className="folder-cost-estimate-trigger" onClick={event=>openCostEstimator(activeFolderId,event.currentTarget)}><Calculator size={15}/> Cost estimate</button>
               </>}
               {!activeFolderId && <button type="button" className="folder-back-button" onClick={() => { setWorkflowDashboardOpen(false); setActiveFolderId(null); }}><ArrowLeft size={15}/> Change format</button>}

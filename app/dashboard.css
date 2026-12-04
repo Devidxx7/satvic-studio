@@ -2163,6 +2163,64 @@ html:has(.app-shell.product-video-manager[data-mode=dark]),body:has(.app-shell.p
 .app-shell.product-satvic-fluid[data-mode=dark] .folder-cost-estimate-trigger{border-color:var(--studio-accent)!important;color:var(--studio-accent)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] .folder-cost-estimate-trigger:hover,.app-shell.product-satvic-fluid[data-mode=dark] .folder-cost-estimate-trigger[aria-expanded=true]{border-color:var(--studio-accent)!important;background:var(--studio-dark-hover)!important;color:var(--studio-accent)!important}
 
+.app-shell .folder-youtube-publish-trigger{display:inline-flex;min-height:39px;align-items:center;justify-content:center;gap:7px;padding:0 12px;border:1px solid color-mix(in srgb,var(--studio-accent,#66806a) 30%,var(--studio-line,#e8ece6));border-radius:9px;background:var(--studio-soft,#eef2ed);color:var(--studio-accent-deep,#355442);font:500 11px "Matter";white-space:nowrap;cursor:pointer;transition:background .16s,border-color .16s,transform .16s}
+.app-shell .folder-youtube-publish-trigger:hover{transform:translateY(-1px);border-color:var(--studio-accent,#66806a);background:color-mix(in srgb,var(--studio-accent,#66806a) 12%,#fff)}
+.app-shell .folder-youtube-publish-trigger:disabled{opacity:.55;cursor:not-allowed}
+.youtube-publish-backdrop{position:fixed;z-index:1200;inset:0;display:grid;place-items:center;overflow:auto;padding:20px;background:#18201966;backdrop-filter:blur(4px)}
+.youtube-publish-dialog{display:grid;width:min(670px,calc(100vw - 32px));max-height:min(820px,calc(100vh - 40px));gap:18px;overflow:auto;padding:25px;border:1px solid #e3e9e1;border-radius:17px;background:#fbfcfa;box-shadow:0 24px 70px #1e2c1e30;color:#28352b}
+.youtube-publish-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.youtube-publish-heading h2{margin:9px 0 6px;font:500 23px/1.2 "Matter",sans-serif;letter-spacing:-.025em}
+.youtube-publish-heading p,.youtube-publish-setup p{margin:0;color:#6b786b;font:400 12px/1.55 "Matter",sans-serif}
+.youtube-publish-close{display:grid;width:34px;height:34px;flex:none;place-items:center;border:1px solid #e1e8df;border-radius:9px;background:#fff;color:#566557;cursor:pointer}
+.youtube-publish-alert{display:flex;align-items:flex-start;gap:9px;padding:11px 12px;border:1px solid #ead8bb;border-radius:9px;background:#fff9ed;color:#795622;font:500 11px/1.5 "Matter",sans-serif}
+.youtube-publish-alert svg{flex:none;margin-top:1px}
+.youtube-publish-setup{display:grid;gap:10px;padding:14px;border:1px solid #e1e9df;border-radius:11px;background:#f5f8f3}
+.youtube-publish-setup h3{margin:0;color:#354b37;font:600 13px "Matter",sans-serif}
+.youtube-publish-setup code,.video-manager-youtube-setup code{display:block;overflow:auto;padding:10px;border:1px solid #e1e8df;border-radius:8px;background:#fff;color:#3e5b42;font:11px/1.5 ui-monospace,Consolas,monospace;white-space:nowrap}
+.youtube-publish-groups{display:grid;gap:10px}
+.youtube-publish-group{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,1fr);align-items:center;gap:12px;padding:12px;border:1px solid #e4eae2;border-radius:10px;background:#fff}
+.youtube-publish-group>span{display:grid;gap:4px;min-width:0}
+.youtube-publish-group b{overflow:hidden;color:#354337;font:600 12px/1.4 "Matter",sans-serif;text-overflow:ellipsis;white-space:nowrap}
+.youtube-publish-group small{color:#7d877b;font:400 10px/1.4 "Matter",sans-serif}
+.youtube-publish-group select{width:100%;min-width:0;height:39px;padding:0 10px;border:1px solid #dfe7dd;border-radius:8px;background:#fff;color:#465548;font:400 11px "Matter",sans-serif}
+.youtube-publish-status{display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid #dce8dc;border-radius:9px;background:#f2f7f1;color:#456348;font:500 11px/1.5 "Matter",sans-serif}
+.youtube-publish-status>span{font-weight:700}
+.youtube-publish-results{display:grid;gap:7px}
+.youtube-publish-result{display:flex;align-items:flex-start;gap:8px;padding:9px 10px;border:1px solid #e1e9df;border-radius:8px;background:#fff;color:#547256}
+.youtube-publish-result.failed{border-color:#ecd8d5;background:#fff8f7;color:#9c4c45}
+.youtube-publish-result>span{display:grid;gap:3px}
+.youtube-publish-result b{font:600 10px/1.4 "Matter",sans-serif}
+.youtube-publish-result small{font:400 9px/1.5 "Matter",sans-serif}
+.youtube-publish-actions{display:flex;justify-content:flex-end;gap:9px;padding-top:13px;border-top:1px solid #e7ece5}
+.youtube-publish-actions .primary-btn,.youtube-publish-actions .secondary-btn,.youtube-publish-setup .secondary-btn,.youtube-publish-refresh{display:inline-flex;min-height:39px;align-items:center;justify-content:center;gap:7px;padding:0 12px;border-radius:8px;font:500 11px "Matter",sans-serif;cursor:pointer}
+.youtube-publish-actions .primary-btn{border:1px solid var(--studio-accent,#42634e);background:var(--studio-accent,#42634e);color:#fff}
+.youtube-publish-actions .primary-btn:disabled,.youtube-publish-actions .secondary-btn:disabled,.youtube-publish-refresh:disabled{opacity:.6;cursor:wait}
+.youtube-publish-actions .secondary-btn,.youtube-publish-setup .secondary-btn,.youtube-publish-refresh{border:1px solid #dfe7dd;background:#fff;color:#4f654f}
+.youtube-publish-loading{display:flex;align-items:center;gap:8px;color:#60705f;font:400 10px/1.4 "Matter",sans-serif}
+.app-shell.product-satvic-fluid[data-mode=dark] .youtube-publish-dialog{border-color:var(--studio-dark-border);background:var(--studio-dark-surface);color:var(--studio-dark-text)}
+.app-shell.product-satvic-fluid[data-mode=dark] .youtube-publish-heading p,.app-shell.product-satvic-fluid[data-mode=dark] .youtube-publish-group small,.app-shell.product-satvic-fluid[data-mode=dark] .youtube-publish-loading{color:var(--studio-dark-muted)}
+.app-shell.product-satvic-fluid[data-mode=dark] :is(.youtube-publish-setup,.youtube-publish-group,.youtube-publish-status,.youtube-publish-close,.youtube-publish-group select,.youtube-publish-setup code,.youtube-publish-setup .secondary-btn,.youtube-publish-refresh){border-color:var(--studio-dark-border);background:var(--studio-dark-raised);color:var(--studio-dark-text)}
+.app-shell.product-satvic-fluid[data-mode=dark] .youtube-publish-setup h3,.app-shell.product-satvic-fluid[data-mode=dark] .youtube-publish-group b{color:var(--studio-dark-text)}
+.app-shell.product-video-manager .video-manager-youtube-attachment{display:grid;gap:13px;padding:17px;border:1px solid #e5ebe4;border-radius:14px;background:#fff}
+.video-manager-youtube-attachment-main{display:flex;align-items:center;gap:12px}
+.video-manager-youtube-icon{display:grid;width:38px;height:38px;flex:none;place-items:center;border:1px solid #f0d7d7;border-radius:11px;background:#fff5f5;color:#d34b4b}
+.video-manager-youtube-attachment-main>div{display:grid;gap:4px;min-width:0;flex:1}
+.video-manager-youtube-attachment-main h2{margin:0;color:#354337;font:600 14px "Matter",sans-serif}
+.video-manager-youtube-attachment-main p{margin:0;color:#758074;font:400 11px/1.45 "Matter",sans-serif}
+.video-manager-youtube-status{display:inline-flex;flex:none;align-items:center;gap:5px;padding:6px 8px;border:1px solid #e7e9e5;border-radius:999px;background:#f6f7f5;color:#778076;font:500 9px "Matter",sans-serif}
+.video-manager-youtube-status.connected{border-color:#dbe8da;background:#f1f7f0;color:#416547}
+.video-manager-youtube-actions{display:flex;justify-content:flex-end;gap:8px}
+.video-manager-youtube-setup{display:grid;gap:9px;padding:12px;border:1px solid #e5ebe3;border-radius:10px;background:#f8faf7}
+.video-manager-youtube-setup p,.video-manager-youtube-error{margin:0;color:#6f7c6f;font:400 10px/1.55 "Matter",sans-serif}
+.video-manager-youtube-error{color:#9e4b46}
+.video-manager-youtube-setup .secondary-btn{display:inline-flex;min-height:34px;width:max-content;align-items:center;gap:6px;padding:0 10px;border:1px solid #dfe7dd;border-radius:8px;background:#fff;color:#4f654f;font:500 10px "Matter",sans-serif;cursor:pointer}
+.app-shell.product-video-manager[data-mode=dark] .video-manager-youtube-attachment{border-color:var(--studio-dark-border);background:var(--studio-dark-surface)}
+.app-shell.product-video-manager[data-mode=dark] .video-manager-youtube-attachment-main h2{color:var(--studio-dark-text)}
+.app-shell.product-video-manager[data-mode=dark] .video-manager-youtube-attachment-main p,.app-shell.product-video-manager[data-mode=dark] .video-manager-youtube-setup p{color:var(--studio-dark-muted)}
+.app-shell.product-video-manager[data-mode=dark] .video-manager-youtube-setup{border-color:var(--studio-dark-border);background:var(--studio-dark-raised)}
+.app-shell.product-video-manager[data-mode=dark] .video-manager-youtube-setup code,.app-shell.product-video-manager[data-mode=dark] .video-manager-youtube-setup .secondary-btn{border-color:var(--studio-dark-border);background:var(--studio-dark-surface);color:var(--studio-dark-text)}
+@media(max-width:700px){.app-shell .welcome-actions .folder-youtube-publish-trigger{min-height:36px;padding:0 8px;font-size:9px}.youtube-publish-dialog{gap:14px;padding:18px}.youtube-publish-group{grid-template-columns:1fr}.video-manager-youtube-attachment-main{align-items:flex-start;flex-wrap:wrap}.video-manager-youtube-status{margin-left:50px}}
+
 .app-shell.product-video-manager .video-manager-dashboard-status{width:min(100%,1120px);padding-bottom:32px}
 .app-shell.product-video-manager .video-manager-dashboard-status .video-manager-status-header{margin-bottom:18px;padding:4px 0 17px;border-bottom:1px solid var(--studio-line);align-items:flex-end}
 .app-shell.product-video-manager .video-manager-dashboard-status .video-manager-status-header h1{color:var(--studio-accent-deep);font:600 29px/1.15 "Matter";letter-spacing:-.04em}

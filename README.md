@@ -127,6 +127,33 @@ For Gmail email alerts, configure `GMAIL_USER=piyushkumaryadav2027@gmail.com` an
 
 Vercel Hobby functions can run for up to five minutes. The QA analysis still runs inside a Vercel function, so a long video can hit that limit. If QA times out, try a shorter clip. Generated dubbing waits run durably in the Vercel Workflow, but this does not extend the QA function's time limit. Local background testing needs a Blob token and the local computer/server must stay on. Protect the deployed app with authentication or Vercel Deployment Protection before sharing it.
 
+### Publish Sarvam language tracks to YouTube
+
+The folder-level **Publish to YouTube** action requires every dub in that folder to be marked **Ready**. It then checks Sarvam for current, non-stale voice-audio and SRT exports for every target language. If an export is stale after an edit, the app requests a fresh Sarvam export and checks again. Select the matching already-uploaded YouTube video for each source dubbing job; the workflow adds its audio and subtitle tracks without uploading a new video or changing the video's privacy.
+
+Playwright runs in a separate, persistent Node.js worker on a VPS; Vercel serverless functions do not keep a browser process or local profile alive between requests. The worker's browser profiles contain Google sign-in cookies and must stay on the worker's local persistent disk. They are intentionally excluded from B2, Vercel Blob, Supabase, and Git.
+
+1. Apply [`supabase/migrations/20261205100000_youtube_publish_assets.sql`](supabase/migrations/20261205100000_youtube_publish_assets.sql) to add Sarvam export keys and publishing history.
+2. On the VPS, install the Playwright worker and its Chromium runtime:
+
+   ```sh
+   cd youtube-worker
+   npm install
+   npx playwright install chromium
+   ```
+
+   On a Linux host, install the OS libraries required by Chromium as well. Keep `YOUTUBE_PROFILE_DIR` and `YOUTUBE_JOBS_DIR` on persistent, private disk. Set `PORT`, `YOUTUBE_WORKER_TOKEN` (at least 32 random characters), and `B2_S3_ENDPOINT` on the worker. The worker does not need B2 credentials; it only accepts time-limited signed B2 asset URLs from the app.
+3. Start the worker behind HTTPS, and set `YOUTUBE_WORKER_URL` and the same `YOUTUBE_WORKER_TOKEN` in Vercel. Do not expose the worker without TLS and its bearer-token check.
+4. Attach each Satvic YouTube channel once from Video Manager by running on the worker host:
+
+   ```sh
+   npm run connect-channel -- satvic-movement
+   ```
+
+   Use `satvic-yoga`, `satvic-youth`, or `satvic-food` for the other channel profiles. Sign in and complete any Google verification yourself, then leave Studio open on the matching channel. The profile remains local to the worker. For a headless VPS, complete this setup in a trusted desktop session and securely transfer that profile directory to the VPS.
+
+YouTube Studio's interface can change, so browser automation may need selector updates. The worker does not bypass Google sign-in challenges. Test with an existing private video; publishing tracks does not change privacy.
+
 ### Backblaze B2 media retention
 
 The daily Vercel Cron Job calls `/api/cron/b2-cleanup` and removes reusable source-audio, Saaras source-transcript, and speaker-count cache objects once they are at least three days old. Source videos, generated dubs, QA reports, and QA checkpoints are removed once they are at least seven days old. On Vercel Hobby, cleanup runs once per day, so deletion occurs at the first scheduled run after each threshold (up to about one day later). Supabase retains job history and relational metadata; expired video links no longer play or download. Set `CRON_SECRET` in Vercel to authorize cleanup. Objects use `satvic-studio/{userId}/{channelId}/jobs/{jobId}/...` for job media/reports and `satvic-studio/{userId}/{channelId}/cache/{sourceFingerprint}/...` for reusable source caches.

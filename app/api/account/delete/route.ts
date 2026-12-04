@@ -19,6 +19,8 @@ type StoredJob = {
   original_b2_key: string | null;
   dubbed_b2_key: string | null;
   report_b2_key: string | null;
+  dubbed_audio_b2_key: string | null;
+  subtitle_b2_key: string | null;
 };
 
 async function loadAccountJobs(admin: ReturnType<typeof createAdminClient>, userId: string) {
@@ -26,7 +28,7 @@ async function loadAccountJobs(admin: ReturnType<typeof createAdminClient>, user
   for (let offset = 0; ; offset += PAGE_SIZE) {
     const { data, error } = await admin
       .from('qa_jobs')
-      .select('status,original_blob_url,dubbed_blob_url,report_blob_url,original_b2_key,dubbed_b2_key,report_b2_key')
+      .select('status,original_blob_url,dubbed_blob_url,report_blob_url,original_b2_key,dubbed_b2_key,report_b2_key,dubbed_audio_b2_key,subtitle_b2_key')
       .eq('user_id', userId)
       .range(offset, offset + PAGE_SIZE - 1);
     if (error) throw new Error(`Could not list account projects: ${error.message}`);
@@ -54,7 +56,7 @@ async function deleteAccountBlobs(userId: string, jobs: StoredJob[]) {
 
 async function deleteAccountB2Objects(userId: string, jobs: StoredJob[], bucket: string) {
   const client = getB2Client();
-  const keys = new Set(jobs.flatMap(job => [job.original_b2_key, job.dubbed_b2_key, job.report_b2_key]).filter((key): key is string => Boolean(key)));
+  const keys = new Set(jobs.flatMap(job => [job.original_b2_key, job.dubbed_b2_key, job.report_b2_key, job.dubbed_audio_b2_key, job.subtitle_b2_key]).filter((key): key is string => Boolean(key)));
   for (const prefix of [`satvic-studio/${userId}/`, `satvic-archive/${userId}/`]) {
     let continuationToken: string | undefined;
     do {

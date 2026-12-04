@@ -28,7 +28,7 @@ export async function GET(request: Request) {
     const admin = createAdminClient();
     const { data: activeJobs, error: activeJobsError } = await admin
       .from('qa_jobs')
-      .select('user_id,channel_id,original_b2_key,dubbed_b2_key,report_b2_key,updated_at')
+      .select('user_id,channel_id,original_b2_key,dubbed_b2_key,report_b2_key,dubbed_audio_b2_key,subtitle_b2_key,updated_at')
       .in('status', ['queued', 'running']);
     if (activeJobsError) throw new Error(`Could not check active QA jobs: ${activeJobsError.message}`);
 
@@ -36,7 +36,7 @@ export async function GET(request: Request) {
     const activeCachePrefixes: string[] = [];
     for (const job of activeJobs || []) {
       if (new Date(job.updated_at).getTime() < Date.now() - ACTIVE_JOB_GRACE_MS) continue;
-      for (const key of [job.original_b2_key, job.dubbed_b2_key, job.report_b2_key]) {
+      for (const key of [job.original_b2_key, job.dubbed_b2_key, job.report_b2_key, job.dubbed_audio_b2_key, job.subtitle_b2_key]) {
         if (key) activeKeys.add(key);
       }
       if (job.original_b2_key) {

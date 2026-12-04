@@ -19,3 +19,4 @@ brag/composition/.hyperframes/
 
 .vercel
 .env*
+/youtube-worker/data/

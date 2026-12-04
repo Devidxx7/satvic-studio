@@ -100,7 +100,7 @@ async function sendJobEmail(input: JobInput, outcome: 'started' | 'completed' | 
 const lang: Record<string, string> = {
   English: 'en-IN', Hindi: 'hi-IN', Tamil: 'ta-IN', Telugu: 'te-IN', Gujarati: 'gu-IN',
   Kannada: 'kn-IN', Bengali: 'bn-IN', Marathi: 'mr-IN', Punjabi: 'pa-IN', Malayalam: 'ml-IN',
-  Odia: 'od-IN', Assamese: 'as-IN',
+  Odia: 'or-IN', Assamese: 'as-IN',
 };
 
 async function startSarvam(input: GeneratedJobInput) {
@@ -113,7 +113,7 @@ async function startSarvam(input: GeneratedJobInput) {
   console.info(JSON.stringify({ event: 'qa_media_fetch', stage: 'sarvam_source', sourceBytes: source.ContentLength }));
   const createdResponse = await fetch(`${SARVAM}/jobs`, {
     method: 'POST', headers: { 'api-subscription-key': key, 'content-type': 'application/json' },
-    body: JSON.stringify({ src_lang: lang[input.sourceLanguage], target_langs: input.targetLanguages.map(language => lang[language]), export_options: ['video'], voice_cloning: true, num_speakers: input.numSpeakers, register: 'modern-colloquial', job_name: input.projectName.slice(0, 120) || input.originalName, editor_flow: false }),
+    body: JSON.stringify({ src_lang: lang[input.sourceLanguage], target_langs: input.targetLanguages.map(language => lang[language]), export_options: ['video', 'audio', 'srt'], voice_cloning: true, num_speakers: input.numSpeakers, register: 'modern-colloquial', job_name: input.projectName.slice(0, 120) || input.originalName, editor_flow: false }),
   });
   const created = await createdResponse.json().catch(() => ({}));
   if (!createdResponse.ok) throw new Error(`Sarvam could not create the dubbing job (${createdResponse.status}): ${created.message || created.detail || 'Unknown error'}`);
@@ -154,31 +154,39 @@ async function checkSarvam(jobId: string, targetLanguages: string[]) {
   if (!response.ok) throw new Error(`Sarvam status returned ${response.status}: ${body.message || body.detail || 'Unknown error'}`);
   const live = body.data || {};
   if (live.status === 'failed') throw new Error(live.error_message || 'Sarvam dubbing failed.');
-  if (!['completed', 'partial_failure'].includes(live.status)) return { ready: false, progress: Number(live.progress) || 0, step: live.current_step_label || 'Sarvam is creating the dub' };
+  if (!['completed', 'partial_failure'].includes(live.status)) return { ready: false, results: [], progress: Number(live.progress) || 0, step: live.current_step_label || 'Sarvam is creating the dub' };
   const exportResponse = await fetch(`${SARVAM}/jobs/${encodeURIComponent(jobId)}/export-status?limit=100`, { headers, cache: 'no-store' });
   const exportBody = await exportResponse.json().catch(() => ({}));
   if (!exportResponse.ok) throw new Error(`Sarvam export status returned ${exportResponse.status}.`);
-  const exports = (exportBody.data?.exports || []).filter((item: Json) => item.export_type === 'video');
-  const completed = exports.filter((item: Json) => item.status === 'completed' && !item.is_stale && typeof item.download_url === 'string');
-  const failed = exports.filter((item: Json) => item.status === 'failed' && !item.is_stale);
+  const exports = (exportBody.data?.exports || []).filter((item: Json) => ['video', 'audio', 'srt'].includes(item.export_type));
+  const getExport = (targetLanguage: string, exportType: string) => {
+    const matches = exports.filter((item: Json) => item.export_type === exportType && exportMatchesLanguage(item, targetLanguage));
+    const completed = matches.find((item: Json) => item.status === 'completed' && !item.is_stale && typeof item.download_url === 'string');
+    const failed = matches.find((item: Json) => item.status === 'failed' && !item.is_stale);
+    return { completed, failed, settled: Boolean(completed || failed) };
+  };
   const results = targetLanguages.map(targetLanguage => {
-    const video = completed.find((item: Json) => exportMatchesLanguage(item, targetLanguage))
-      || (targetLanguages.length === 1 && completed.length === 1 ? completed[0] : null);
-    if (video) return { targetLanguage, downloadUrl: video.download_url as string };
-    const failedVideo = failed.find((item: Json) => exportMatchesLanguage(item, targetLanguage))
-      || (targetLanguages.length === 1 && failed.length === 1 ? failed[0] : null);
-    return failedVideo
-      ? { targetLanguage, error: failedVideo.error_message || 'Sarvam could not render this language export.' }
-      : { targetLanguage };
+    const video = getExport(targetLanguage, 'video');
+    const audio = getExport(targetLanguage, 'audio');
+    const subtitles = getExport(targetLanguage, 'srt');
+    return {
+      targetLanguage,
+      downloadUrl: video.completed?.download_url as string | undefined,
+      audioDownloadUrl: audio.completed?.download_url as string | undefined,
+      subtitleDownloadUrl: subtitles.completed?.download_url as string | undefined,
+      error: video.failed?.error_message || undefined,
+      audioError: audio.failed?.error_message || undefined,
+      subtitleError: subtitles.failed?.error_message || undefined,
+      exportsSettled: video.settled && audio.settled && subtitles.settled,
+    };
   });
-  if (targetLanguages.length > 1 && (completed.length || failed.length) && results.some(result => !result.downloadUrl && !result.error)
-    && exports.every((item: Json) => ![item.target_lang, item.target_language, item.target_language_code, item.language, item.language_code, item.lang_code, item.locale].some(value => typeof value === 'string'))) {
-    throw new Error('Sarvam returned multiple video exports without target-language identifiers. The exports cannot be safely matched to their QA projects.');
+  if (targetLanguages.length > 1 && exports.length && exports.every((item: Json) => ![item.target_lang, item.target_language, item.target_language_code, item.language, item.language_code, item.lang_code, item.locale].some(value => typeof value === 'string'))) {
+    throw new Error('Sarvam returned multiple exports without target-language identifiers. The exports cannot be safely matched to their QA projects.');
   }
-  const ready = results.every(result => Boolean(result.downloadUrl || result.error));
+  const ready = results.every(result => result.exportsSettled);
   return ready
-    ? { ready: true, results, progress: 100, step: 'Dubs are ready; starting transcript and audio QA' }
-    : { ready: false, results, progress: 90, step: 'Sarvam is rendering the dubbed video exports' };
+    ? { ready: true, results, progress: 100, step: 'Sarvam exports are ready; starting transcript and audio QA' }
+    : { ready: false, results, progress: 90, step: 'Sarvam is rendering the video, voice audio, and subtitle exports' };
 }
 
 async function saveDub(downloadUrl: string, userId: string, channelId: ChannelId, jobId: string, targetLanguage: string) {
@@ -191,6 +199,30 @@ async function saveDub(downloadUrl: string, userId: string, channelId: ChannelId
   await new Upload({
     client: getB2Client(),
     params: { Bucket: config.bucket, Key: key, Body: body, ContentType: 'video/mp4', Metadata: { 'satvic-asset': 'dub' } },
+    partSize: 8 * 1024 * 1024,
+    queueSize: 2,
+    leavePartsOnError: false,
+  }).done();
+  return key;
+}
+
+async function saveSarvamAsset(downloadUrl: string, userId: string, channelId: ChannelId, jobId: string, targetLanguage: string, asset: 'audio' | 'srt') {
+  'use step';
+  const response = await fetch(downloadUrl, { cache: 'no-store', signal: AbortSignal.timeout(240_000) });
+  if (!response.ok || !response.body) throw new Error(`Downloading the Sarvam ${asset} export failed (${response.status}).`);
+  const config = getB2Config();
+  const languageKey = targetLanguage.toLowerCase().replace(/[^\w-]+/g, '-');
+  const key = `${channelB2JobPrefix(userId, channelId, jobId)}dubs/${languageKey}/${asset === 'audio' ? 'voice.wav' : 'captions.srt'}`;
+  const body = Readable.fromWeb(response.body as import('node:stream/web').ReadableStream<Uint8Array>);
+  await new Upload({
+    client: getB2Client(),
+    params: {
+      Bucket: config.bucket,
+      Key: key,
+      Body: body,
+      ContentType: asset === 'audio' ? 'audio/wav' : 'application/x-subrip',
+      Metadata: { 'satvic-asset': asset === 'audio' ? 'dub-audio' : 'dub-subtitles' },
+    },
     partSize: 8 * 1024 * 1024,
     queueSize: 2,
     leavePartsOnError: false,
@@ -292,7 +324,7 @@ export async function generateAndReview(input: GeneratedJobInput) {
     logPhase('sarvam-upload-and-start');
     const deadline = Date.now() + 12 * 60 * 60 * 1000;
     let pollCount = 0;
-    let current = { ready: false, progress: 0, step: 'Sarvam is creating the dub exports', results: [] as { targetLanguage: string; downloadUrl?: string; error?: string }[] } as Awaited<ReturnType<typeof checkSarvam>>;
+    let current = { ready: false, progress: 0, step: 'Sarvam is creating the dub exports', results: [] as Awaited<ReturnType<typeof checkSarvam>>['results'] } as Awaited<ReturnType<typeof checkSarvam>>;
     while (Date.now() < deadline) {
       await sleep(pollCount < 6 ? '5s' : '30s');
       current = await checkSarvam(jobId, input.targetLanguages);
@@ -314,7 +346,29 @@ export async function generateAndReview(input: GeneratedJobInput) {
       let savedDubbedB2Key: string | null = null;
       try {
         savedDubbedB2Key = await saveDub(targetResult.downloadUrl, input.userId, input.channelId, job.dbJobId, job.targetLanguage);
-        await updateHistory(currentJob, { dubbed_b2_key: savedDubbedB2Key, status: 'running', workflow_stage: 'dubbing_complete', error_message: null });
+        const exportAssets: Record<string, unknown> = {
+          dubbed_b2_key: savedDubbedB2Key,
+          dubbed_audio_error: targetResult.audioError || null,
+          subtitle_error: targetResult.subtitleError || null,
+          status: 'running',
+          workflow_stage: 'dubbing_complete',
+          error_message: null,
+        };
+        if (targetResult.audioDownloadUrl) {
+          try {
+            exportAssets.dubbed_audio_b2_key = await saveSarvamAsset(targetResult.audioDownloadUrl, input.userId, input.channelId, job.dbJobId, job.targetLanguage, 'audio');
+          } catch (error) {
+            exportAssets.dubbed_audio_error = errorText(error);
+          }
+        }
+        if (targetResult.subtitleDownloadUrl) {
+          try {
+            exportAssets.subtitle_b2_key = await saveSarvamAsset(targetResult.subtitleDownloadUrl, input.userId, input.channelId, job.dbJobId, job.targetLanguage, 'srt');
+          } catch (error) {
+            exportAssets.subtitle_error = errorText(error);
+          }
+        }
+        await updateHistory(currentJob, exportAssets);
         logPhase(`store-dub-video-${job.targetLanguage}`);
         const result = await runQa(currentJob, savedDubbedB2Key);
         logPhase(`qa-and-report-storage-${job.targetLanguage}`);
