@@ -132,6 +132,11 @@ export async function POST(request: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Account deletion failed.';
     console.error(`[api/account/delete] ${message}`);
+    if (/access denied/i.test(message)) {
+      return Response.json({
+        error: "The configured Vercel Blob token cannot access this account's existing files. Set BLOB_READ_WRITE_TOKEN to a token for the Blob store that owns those files, then retry. Your account has not been deleted.",
+      }, { status: 503 });
+    }
     return Response.json({ error: message }, { status: 500 });
   }
 }
