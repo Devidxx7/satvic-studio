@@ -62,10 +62,11 @@ export default function LanguagePicker({
 
   const normalizedQuery = query.trim().toLowerCase();
   const filteredSourceOptions = sourceOptions.filter(language => language.toLowerCase().includes(normalizedQuery));
+  const automaticOption = !normalizedQuery && filteredSourceOptions.includes('Auto-detect');
   const suggestedOptions = normalizedQuery
     ? []
     : suggestedSourceLanguages.filter(language => filteredSourceOptions.includes(language));
-  const otherSourceOptions = filteredSourceOptions.filter(language => !suggestedOptions.includes(language));
+  const otherSourceOptions = filteredSourceOptions.filter(language => !(language === 'Auto-detect' && !normalizedQuery) && !suggestedOptions.includes(language));
   const filteredTargetOptions = targetOptions.filter(language => language.toLowerCase().includes(normalizedQuery));
   const targetSummary = selectedTargets.length
     ? selectedTargets.join(', ')
@@ -131,6 +132,21 @@ export default function LanguagePicker({
               />
             </label>
             <div className="language-picker-options">
+              {automaticOption && (
+                <>
+                  <span className="language-picker-section-label">Automatic</span>
+                  <button
+                    type="button"
+                    className={`language-picker-option${sourceLanguage === 'Auto-detect' ? ' selected' : ''}`}
+                    disabled={disabled}
+                    aria-pressed={sourceLanguage === 'Auto-detect'}
+                    onClick={() => chooseSource('Auto-detect')}
+                  >
+                    <span className="language-picker-option-name">Auto-detect</span>
+                    {sourceLanguage === 'Auto-detect' && <Check size={16} aria-hidden="true"/>}
+                  </button>
+                </>
+              )}
               {suggestedOptions.length > 0 && (
                 <>
                   <span className="language-picker-section-label">Suggested</span>

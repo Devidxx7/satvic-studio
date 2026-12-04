@@ -32,7 +32,16 @@ const LANGUAGES: Record<string, { sarvam: string }> = {
   Odia: { sarvam: 'od-IN' }, Assamese: { sarvam: 'as-IN' },
   Urdu: { sarvam: 'ur-IN' }, Sanskrit: { sarvam: 'sa-IN' },
   Nepali: { sarvam: 'ne-IN' },
+  Konkani: { sarvam: 'kok-IN' }, Kashmiri: { sarvam: 'ks-IN' },
+  Sindhi: { sarvam: 'sd-IN' }, Santali: { sarvam: 'sat-IN' },
+  Manipuri: { sarvam: 'mni-IN' }, Bodo: { sarvam: 'brx-IN' },
+  Maithili: { sarvam: 'mai-IN' }, Dogri: { sarvam: 'doi-IN' },
 };
+const SAARAS_LANGUAGE_NAMES: Record<string, string> = Object.fromEntries(
+  Object.entries(LANGUAGES).map(([name, language]) => [language.sarvam.toLowerCase(), name]),
+);
+SAARAS_LANGUAGE_NAMES['or-in'] = 'Odia';
+SAARAS_LANGUAGE_NAMES['od-in'] = 'Odia';
 const TARGET_LANGUAGE_REVIEW_NOTES: Record<string, string> = {
   Punjabi: 'Punjabi reference note: A Start in Punjabi (Academy of the Punjab in North America), lesson 15, teaches rīn/rinn as “cook” and rīdda as “cooked,” including the example of cooked dal. Do not interpret a Punjabi cooking form applied to dal as rajma or an added ingredient without clear evidence in the actual phrase.',
 };
@@ -748,7 +757,7 @@ export async function POST(request: Request) {
         dubbed = new File([dubbedBytes], 'dub.mp4', { type: dubbedBlob.blob.contentType || 'video/mp4' });
       }
     }
-    const sourceLanguage = String(form?.get('sourceLanguage') || json.sourceLanguage || 'Hindi');
+    let sourceLanguage = String(form?.get('sourceLanguage') || json.sourceLanguage || 'Hindi');
     const targetLanguage = String(form?.get('targetLanguage') || json.targetLanguage || 'Tamil');
     historyProjectName = String(form?.get('projectName') || json.projectName || '');
     historySourceLanguage = sourceLanguage;
@@ -761,8 +770,9 @@ export async function POST(request: Request) {
       }, { status: 400 });
     }
     if (original.size > 450 * 1024 * 1024 || dubbed.size > 450 * 1024 * 1024) return NextResponse.json({ error: 'Each media file must be smaller than 450 MB for this local server.' }, { status: 413 });
-    const source = LANGUAGES[sourceLanguage]; const target = LANGUAGES[targetLanguage];
-    if (!source || !target) return NextResponse.json({ error: 'That language pair is not enabled yet.' }, { status: 400 });
+    const source = LANGUAGES[sourceLanguage] || (generatedBySarvam && sourceLanguage === 'Auto-detect' ? { sarvam: 'unknown' } : undefined);
+    const target = LANGUAGES[targetLanguage];
+    if (!source || !target) return NextResponse.json({ error: `Saaras QA is not available for ${sourceLanguage}. The Sarvam dub is saved, but this source language cannot be transcribed and reviewed here yet.` }, { status: 400 });
 
     if (historyJobId && !historyManagedByWorkflow) await sendGmailJobEmail({
       to: historyNotificationEmail,
@@ -881,6 +891,15 @@ export async function POST(request: Request) {
       dubbedResult = newDubResult;
     }
     if (!originalResult || !dubbedResult) throw new Error('A transcript for both the source and dub is required for QA.');
+      if (sourceLanguage === 'Auto-detect') {
+        const detectedLanguage = SAARAS_LANGUAGE_NAMES[originalResult.detectedLanguage.toLowerCase()];
+        if (!detectedLanguage) {
+          throw new Error(`Sarvam auto-detected ${originalResult.detectedLanguage || 'an unknown language'}, which Saaras QA cannot identify. Your completed dub is saved; select the source language manually to run QA.`);
+        }
+        sourceLanguage = detectedLanguage;
+        historySourceLanguage = detectedLanguage;
+        await updateWorkflowProgress({ source_language: detectedLanguage });
+      }
     await updateWorkflowProgress({ workflow_stage: 'transcripts_complete' });
     markStage('Preparing transcript and audio evidence');
     updateAnalysisProgress(progressId, stage, 66);

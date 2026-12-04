@@ -47,7 +47,13 @@ const ALL_VIDEOS_FOLDER_ID = '__all_videos__';
 const emptyFolderProgress: FolderProgress = { total: 0, dubbed: 0, qaReports: 0, inProgress: 0, mistakes: 0, failed: 0 };
 const exampleProject: Project = { title: 'Hindi–Marathi', source: 'Hindi', target: 'Marathi', status: 'Example', issues: 0, date: 'Shared demo', color: 'lilac', initials: 'HI', isExample: true };
 const issues: Issue[] = [];
-const sourceLanguages = ['Hindi', 'English', 'Marathi', 'Bengali', 'Gujarati', 'Tamil', 'Telugu', 'Kannada', 'Punjabi', 'Malayalam', 'Odia', 'Assamese', 'Urdu', 'Sanskrit', 'Nepali'];
+const sourceLanguages = [
+  'Auto-detect', 'Hindi', 'English', 'Marathi', 'Bengali', 'Gujarati', 'Tamil', 'Telugu', 'Kannada', 'Punjabi', 'Malayalam', 'Odia', 'Assamese',
+  'Bodo', 'Dogri', 'Kashmiri', 'Konkani', 'Maithili', 'Manipuri', 'Nepali', 'Sanskrit', 'Santali', 'Sindhi', 'Urdu',
+  'Arabic', 'Chinese (Mandarin)', 'Dutch', 'French', 'German', 'Indonesian', 'Italian', 'Japanese', 'Korean', 'Polish', 'Portuguese', 'Russian', 'Spanish', 'Turkish', 'Vietnamese',
+];
+const deepgramSpeakerLanguages = new Set(['English', 'Hindi', 'Bengali', 'Gujarati', 'Kannada', 'Marathi', 'Malayalam', 'Odia', 'Punjabi', 'Tamil', 'Telugu', 'Assamese', 'Urdu', 'Sanskrit', 'Nepali']);
+const saarasQaLanguages = new Set(['English', 'Hindi', 'Bengali', 'Gujarati', 'Kannada', 'Malayalam', 'Marathi', 'Odia', 'Punjabi', 'Tamil', 'Telugu', 'Assamese', 'Urdu', 'Nepali', 'Konkani', 'Kashmiri', 'Sindhi', 'Sanskrit', 'Santali', 'Manipuri', 'Bodo', 'Maithili', 'Dogri']);
 
 type WorkflowStepState = 'done' | 'active' | 'waiting' | 'failed' | 'incomplete';
 type WorkflowStep = { id: WorkflowProgressStage; title: string; detail: string; milestone?: boolean };
@@ -165,6 +171,11 @@ const sarvamLanguageCodes: Record<string, string> = {
   English: 'en-IN', Hindi: 'hi-IN', Tamil: 'ta-IN', Telugu: 'te-IN', Gujarati: 'gu-IN',
   Kannada: 'kn-IN', Bengali: 'bn-IN', Marathi: 'mr-IN', Punjabi: 'pa-IN', Malayalam: 'ml-IN',
   Odia: 'or-IN', Assamese: 'as-IN',
+  Bodo: 'brx-IN', Dogri: 'doi-IN', Kashmiri: 'ks-IN', Konkani: 'kok-IN', Maithili: 'mai-IN',
+  Manipuri: 'mni-IN', Nepali: 'ne-IN', Sanskrit: 'sa-IN', Santali: 'sat-IN', Sindhi: 'sd-IN', Urdu: 'ur-IN',
+  Arabic: 'ar-SA', 'Chinese (Mandarin)': 'zh-CN', Dutch: 'nl-NL', French: 'fr-FR', German: 'de-DE',
+  Indonesian: 'id-ID', Italian: 'it-IT', Japanese: 'ja-JP', Korean: 'ko-KR', Polish: 'pl-PL',
+  Portuguese: 'pt-BR', Russian: 'ru-RU', Spanish: 'es-ES', Turkish: 'tr-TR', Vietnamese: 'vi-VN',
 };
 const cx = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' ');
 const localDateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -1280,6 +1291,13 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
           setPreparedOriginalB2Key(sourceB2Key);
         }
         if (!sourceB2Key) throw new Error('The prepared source video is unavailable. Upload it again before continuing.');
+        if (!speakerDetectionAttempted && (source === 'Auto-detect' || !deepgramSpeakerLanguages.has(source))) {
+          setSpeakerDetectionAttempted(true);
+          setSpeakerDetectionError(source === 'Auto-detect'
+            ? 'Auto-detect identifies the language inside Sarvam, so Deepgram cannot select a language-specific speaker model before dubbing.'
+            : `Deepgram speaker detection is not configured for ${source}.`);
+          return;
+        }
         if (!speakerDetectionAttempted) {
           setAnalysisProgress({ stage: 'Deepgram diarizing source audio', percent: 38, status: 'processing', startedAt });
           const controller = new AbortController();
@@ -1931,8 +1949,8 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
           targetMode={generationMode === 'sarvam' ? 'multiple' : 'single'}
           disabled={busy}
           onSourceChange={nextSource => {
-            const nextTargets = targetLanguages.filter(language => language !== nextSource);
-            if (!nextTargets.length) nextTargets.push(languages.find(language => language !== nextSource) || 'Tamil');
+            const nextTargets = targetLanguages.filter(language => nextSource === 'Auto-detect' || language !== nextSource);
+            if (!nextTargets.length) nextTargets.push(languages.find(language => nextSource === 'Auto-detect' || language !== nextSource) || 'Tamil');
             setSource(nextSource);
             setTargetLanguages(nextTargets);
             setTarget(nextTargets[0]);
@@ -1999,7 +2017,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
             <span className="upload-formats"><FileAudio size={12}/> MP4, MOV, MP3, WAV</span>
           </label>}
         </div>
-        <div className="privacy-note"><ShieldCheck size={15}/><span>{generationMode==='sarvam' ? 'Deepgram estimates speakers; Saaras and Gemini review the audio. Provider usage may be billable.' : 'Sarvam Saaras transcribes both tracks. Gemini compares their meaning and listens for audible speech and audio-quality issues. A local scan also flags long freezes and black screens in the dub.'}</span></div>
+        <div className="privacy-note"><ShieldCheck size={15}/><span>{generationMode==='sarvam' ? source === 'Auto-detect' ? 'Sarvam will detect the source language. Enter the speaker count manually; transcript QA runs only if the detected language is supported by Saaras.' : !saarasQaLanguages.has(source) ? `Sarvam can dub ${source}, but Saaras transcript QA is not supported for it yet. The dub will still be saved; enter the speaker count manually.` : !deepgramSpeakerLanguages.has(source) ? `Deepgram speaker detection is unavailable for ${source}; enter the speaker count manually. Saaras and Gemini can review supported source languages.` : 'Deepgram estimates speakers; Saaras and Gemini review the audio. Provider usage may be billable.' : 'Sarvam Saaras transcribes both tracks. Gemini compares their meaning and listens for audible speech and audio-quality issues. A local scan also flags long freezes and black screens in the dub.'}</span></div>
         {preflight && <div className="preflight-card" role="status"><b>Preflight passed · {preflight.geminiModel} and B2 storage checked</b><span>{generationMode === 'sarvam' && speakerDetectionAttempted ? 'The source has been uploaded privately to B2. Review or correct the speaker count, then confirm to start Sarvam.' : 'Your media has not been uploaded or sent to Sarvam yet. Confirm below to continue.'}</span><span>Estimated B2 space needed: {(preflight.storage.requiredBytes/1024/1024).toFixed(1)} MB including reserve. Available: {(preflight.storage.availableBytes/1024/1024).toFixed(1)} MB.</span>{preflight.cleanupNeeded ? <span className="preflight-warning">Expired B2 files will be removed before the upload; active jobs and reports within their 7-day retention are kept.</span> : preparedOriginalB2Key ? <span>Storage preparation is complete; no further cleanup is needed.</span> : <span>No expired files need to be cleared.</span>}<small>{preflight.limitations} This check uses a small Gemini request; Sarvam credits are not checked or reserved. Check Sarvam Dashboard → Billing before confirming.</small></div>}
         {busy && !checkingReadiness && <div className="analysis-progress" role="status" aria-live="polite"><div className="progress-heading"><b>{analysisProgress.stage || 'Preparing your analysis'}</b><span>{Math.max(0, Math.min(100, analysisProgress.percent))}%</span></div><div className="progress-track" role="progressbar" aria-label="Analysis progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, analysisProgress.percent))}><span style={{width: `${Math.max(0, Math.min(100, analysisProgress.percent))}%`}} /></div><div className="progress-meta"><span>Elapsed {formatDuration(elapsedSeconds)}</span><b>{remainingEstimate(estimatedRange, elapsedSeconds)}</b></div><small>Time is an estimate; Sarvam dubbing, Saaras transcription, and Gemini review can take several minutes.</small></div>}
         {canCancelSpeakerCheck && <button type="button" className="secondary-btn speaker-cancel-button" onClick={()=>void closeNewProjectModal()} disabled={cancelingSpeakerCheck}>{cancelingSpeakerCheck ? 'Cancelling and deleting temporary upload…' : 'Cancel speaker check and delete upload'}</button>}

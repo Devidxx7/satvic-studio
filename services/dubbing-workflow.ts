@@ -101,6 +101,12 @@ const lang: Record<string, string> = {
   English: 'en-IN', Hindi: 'hi-IN', Tamil: 'ta-IN', Telugu: 'te-IN', Gujarati: 'gu-IN',
   Kannada: 'kn-IN', Bengali: 'bn-IN', Marathi: 'mr-IN', Punjabi: 'pa-IN', Malayalam: 'ml-IN',
   Odia: 'or-IN', Assamese: 'as-IN',
+  'Auto-detect': 'auto', Bodo: 'brx-IN', Dogri: 'doi-IN', Kashmiri: 'ks-IN', Konkani: 'kok-IN',
+  Maithili: 'mai-IN', Manipuri: 'mni-IN', Nepali: 'ne-IN', Sanskrit: 'sa-IN', Santali: 'sat-IN',
+  Sindhi: 'sd-IN', Urdu: 'ur-IN', Arabic: 'ar-SA', 'Chinese (Mandarin)': 'zh-CN', Dutch: 'nl-NL',
+  French: 'fr-FR', German: 'de-DE', Indonesian: 'id-ID', Italian: 'it-IT', Japanese: 'ja-JP',
+  Korean: 'ko-KR', Polish: 'pl-PL', Portuguese: 'pt-BR', Russian: 'ru-RU', Spanish: 'es-ES',
+  Turkish: 'tr-TR', Vietnamese: 'vi-VN',
 };
 
 async function startSarvam(input: GeneratedJobInput) {
@@ -111,9 +117,16 @@ async function startSarvam(input: GeneratedJobInput) {
   const source = await getB2Client().send(new GetObjectCommand({ Bucket: config.bucket, Key: input.originalB2Key }));
   if (!source.Body || !source.ContentLength) throw new Error('The uploaded source video could not be found or is empty in Backblaze B2.');
   console.info(JSON.stringify({ event: 'qa_media_fetch', stage: 'sarvam_source', sourceBytes: source.ContentLength }));
+  const sourceLanguageCode = lang[input.sourceLanguage];
+  if (!sourceLanguageCode) throw new Error(`Sarvam does not have a source-language code configured for ${input.sourceLanguage}.`);
+  const targetLanguageCodes = input.targetLanguages.map(language => {
+    const code = lang[language];
+    if (!code) throw new Error(`Sarvam does not have a target-language code configured for ${language}.`);
+    return code;
+  });
   const createdResponse = await fetch(`${SARVAM}/jobs`, {
     method: 'POST', headers: { 'api-subscription-key': key, 'content-type': 'application/json' },
-    body: JSON.stringify({ src_lang: lang[input.sourceLanguage], target_langs: input.targetLanguages.map(language => lang[language]), export_options: ['video', 'audio', 'srt'], voice_cloning: true, num_speakers: input.numSpeakers, register: 'modern-colloquial', job_name: input.projectName.slice(0, 120) || input.originalName, editor_flow: false }),
+    body: JSON.stringify({ src_lang: sourceLanguageCode, target_langs: targetLanguageCodes, export_options: ['video', 'audio', 'srt'], voice_cloning: true, num_speakers: input.numSpeakers, register: 'modern-colloquial', job_name: input.projectName.slice(0, 120) || input.originalName, editor_flow: false }),
   });
   const created = await createdResponse.json().catch(() => ({}));
   if (!createdResponse.ok) throw new Error(`Sarvam could not create the dubbing job (${createdResponse.status}): ${created.message || created.detail || 'Unknown error'}`);

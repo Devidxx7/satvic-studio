@@ -1853,6 +1853,10 @@ body:has(.app-shell.product-satvic-fluid[data-mode=dark]){background-color:#0d11
 .create-modal .language-picker-value{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .create-modal .language-picker-value.placeholder{color:#999b98}
 .create-modal .language-picker-menu{position:absolute;top:calc(100% + 4px);z-index:30;display:flex;width:min(340px,calc(100vw - 48px));max-height:350px;flex-direction:column;gap:8px;overflow:hidden;padding:10px;border:1px solid #ecece8;border-radius:15px;background:#fff;box-shadow:0 14px 36px #272a241c}
+.app-shell .create-modal{border-color:rgba(255,255,255,.84);background:linear-gradient(145deg,rgba(255,255,255,.94),rgba(247,250,247,.88));box-shadow:0 24px 90px rgba(22,28,23,.28),inset 0 1px 0 rgba(255,255,255,.92);backdrop-filter:blur(22px) saturate(1.12)}
+.app-shell .create-modal .text-input,.app-shell .create-modal .field-label select,.app-shell .create-modal .language-picker-trigger{background:rgba(255,255,255,.84)}
+.create-modal .project-name-field>.text-input{font:500 13px/1.35 "Matter",sans-serif}
+.create-modal .language-picker-trigger,.create-modal .language-picker-option{font-family:"Matter",sans-serif;font-weight:400}
 .create-modal .language-picker-menu.source{left:0}
 .create-modal .language-picker-menu.target{right:0}
 .create-modal .language-picker-search{display:flex;min-height:42px;align-items:center;gap:10px;padding:0 10px;border-bottom:1px solid #ecece8;color:#8a8e88}

@@ -7,7 +7,13 @@ import { isChannelB2Key } from '../../../../lib/b2/job-paths';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
-const LANGUAGES = new Set(['English', 'Hindi', 'Tamil', 'Telugu', 'Gujarati', 'Kannada', 'Bengali', 'Marathi', 'Punjabi', 'Malayalam', 'Odia', 'Assamese']);
+const TARGET_LANGUAGES = new Set(['English', 'Hindi', 'Tamil', 'Telugu', 'Gujarati', 'Kannada', 'Bengali', 'Marathi', 'Punjabi', 'Malayalam', 'Odia', 'Assamese']);
+const SOURCE_LANGUAGES = new Set([
+  ...TARGET_LANGUAGES, 'Auto-detect', 'Bodo', 'Dogri', 'Kashmiri', 'Konkani', 'Maithili', 'Manipuri',
+  'Nepali', 'Sanskrit', 'Santali', 'Sindhi', 'Urdu', 'Arabic', 'Chinese (Mandarin)', 'Dutch', 'French',
+  'German', 'Indonesian', 'Italian', 'Japanese', 'Korean', 'Polish', 'Portuguese', 'Russian', 'Spanish',
+  'Turkish', 'Vietnamese',
+]);
 
 export async function POST(request: Request) {
   try {
@@ -29,8 +35,8 @@ export async function POST(request: Request) {
     const projectName = String(body.projectName || originalName.replace(/\.[^.]+$/, '')).slice(0, 120);
     if (!isChannelId(channelId)) return Response.json({ error: 'Choose a valid channel.' }, { status: 400 });
     if (!originalB2Key) return Response.json({ error: 'Upload the original video to your private B2 workspace before starting the job.' }, { status: 400 });
-    if (!LANGUAGES.has(sourceLanguage) || !targetLanguages.length || targetLanguages.length > 12
-      || targetLanguages.some(language => !LANGUAGES.has(language) || language === sourceLanguage)
+    if (!SOURCE_LANGUAGES.has(sourceLanguage) || !targetLanguages.length || targetLanguages.length > 12
+      || targetLanguages.some(language => !TARGET_LANGUAGES.has(language) || (sourceLanguage !== 'Auto-detect' && language === sourceLanguage))
       || new Set(targetLanguages).size !== targetLanguages.length) {
       return Response.json({ error: 'Choose one to twelve unique supported target languages, each different from the source language.' }, { status: 400 });
     }
