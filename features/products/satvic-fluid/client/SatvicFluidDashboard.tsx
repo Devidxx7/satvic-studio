@@ -10,6 +10,7 @@ import IndiaCommunityMapCard, { languagesForIndiaState } from '@/features/dashbo
 import FolderReviewCalendarCard from '@/features/dashboard/client/FolderReviewCalendarCard';
 import IncomingVideoRequests, { type IncomingVideoProjectFolder, type IncomingVideoRequest } from '@/features/products/satvic-fluid/client/IncomingVideoRequests';
 import FolderYoutubePublish from '@/features/products/satvic-fluid/client/FolderYoutubePublish';
+import LanguagePicker from '@/features/products/satvic-fluid/client/LanguagePicker';
 import {
   Activity, AlertCircle, ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, CalendarDays, Calculator, Check, CheckCheck,
   ChevronLeft, ChevronRight, Clock3, FileAudio, FileText, ExternalLink, Folder, FolderPlus, FolderOpen, Headphones, Languages,
@@ -46,6 +47,7 @@ const ALL_VIDEOS_FOLDER_ID = '__all_videos__';
 const emptyFolderProgress: FolderProgress = { total: 0, dubbed: 0, qaReports: 0, inProgress: 0, mistakes: 0, failed: 0 };
 const exampleProject: Project = { title: 'Hindi–Marathi', source: 'Hindi', target: 'Marathi', status: 'Example', issues: 0, date: 'Shared demo', color: 'lilac', initials: 'HI', isExample: true };
 const issues: Issue[] = [];
+const sourceLanguages = ['Hindi', 'English', 'Marathi', 'Bengali', 'Gujarati', 'Tamil', 'Telugu', 'Kannada', 'Punjabi', 'Malayalam', 'Odia', 'Assamese', 'Urdu', 'Sanskrit', 'Nepali'];
 
 type WorkflowStepState = 'done' | 'active' | 'waiting' | 'failed' | 'incomplete';
 type WorkflowStep = { id: WorkflowProgressStage; title: string; detail: string; milestone?: boolean };
@@ -1920,7 +1922,41 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
 
         <label className="field-label project-name-field">Video name <span className="automatic-field-badge">AUTOMATIC</span><input className="text-input" value={projectName} readOnly aria-readonly="true" /></label>
         <label className="field-label">Save in folder<select value={projectFolderId} onChange={event=>setProjectFolderId(event.target.value)}><option value="">No folder</option>{folders.map(folder=><option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label>
-        <div className="language-fields"><label className="field-label">Source language<select value={source} disabled={busy} onChange={e=>{const nextSource=e.target.value;const nextTargets=targetLanguages.filter(language=>language!==nextSource);if(!nextTargets.length)nextTargets.push(languages.find(language=>language!==nextSource)||'Tamil');setSource(nextSource);setTargetLanguages(nextTargets);setTarget(nextTargets[0]);setProjectName(`${nextSource} to ${nextTargets.join(', ')}`);if(preparedOriginalB2Key){setSpeakerCount('');setSpeakerCountSource('');setSpeakerDetection(null);setSpeakerDetectionAttempted(false);setSpeakerDetectionError('')}}}>{['Hindi','English','Marathi','Bengali','Gujarati','Tamil','Telugu','Kannada','Punjabi','Malayalam','Odia','Assamese','Urdu','Sanskrit','Nepali'].map(language=><option key={language}>{language}</option>)}</select></label>{generationMode === 'sarvam' ? <div className="field-label target-languages-field"><span>Target languages</span><div className="video-manager-language-options">{languages.filter(language=>language!==source).map(language=><label key={language} className={`video-manager-language-option${targetLanguages.includes(language)?' selected':''}`}><input type="checkbox" checked={targetLanguages.includes(language)} disabled={busy} onChange={event=>{const nextTargets=event.target.checked?[...targetLanguages,language]:targetLanguages.filter(item=>item!==language);setTargetLanguages(nextTargets);if(nextTargets.length){setTarget(nextTargets[0]);setProjectName(`${source} to ${nextTargets.join(', ')}`)}}}/><span>{targetLanguages.includes(language)?<Check size={11}/>:null}</span>{language}</label>)}</div><small>Select one or more languages. Sarvam receives the source once for this job.</small></div> : <label className="field-label">Target language<select value={target} disabled={busy} onChange={e=>{setTarget(e.target.value);setProjectName(`${source} to ${e.target.value}`)}}>{languages.map(language=><option key={language}>{language}</option>)}</select></label>}</div>
+        <LanguagePicker
+          sourceLanguage={source}
+          sourceOptions={sourceLanguages}
+          targetOptions={generationMode === 'sarvam' ? languages.filter(language => language !== source) : languages}
+          selectedTargets={generationMode === 'sarvam' ? targetLanguages : [target]}
+          targetMode={generationMode === 'sarvam' ? 'multiple' : 'single'}
+          disabled={busy}
+          onSourceChange={nextSource => {
+            const nextTargets = targetLanguages.filter(language => language !== nextSource);
+            if (!nextTargets.length) nextTargets.push(languages.find(language => language !== nextSource) || 'Tamil');
+            setSource(nextSource);
+            setTargetLanguages(nextTargets);
+            setTarget(nextTargets[0]);
+            setProjectName(`${nextSource} to ${nextTargets.join(', ')}`);
+            if (preparedOriginalB2Key) {
+              setSpeakerCount('');
+              setSpeakerCountSource('');
+              setSpeakerDetection(null);
+              setSpeakerDetectionAttempted(false);
+              setSpeakerDetectionError('');
+            }
+          }}
+          onTargetsChange={nextTargets => {
+            if (generationMode === 'sarvam') {
+              setTargetLanguages(nextTargets);
+              if (nextTargets.length) {
+                setTarget(nextTargets[0]);
+                setProjectName(`${source} to ${nextTargets.join(', ')}`);
+              }
+            } else if (nextTargets[0]) {
+              setTarget(nextTargets[0]);
+              setProjectName(`${source} to ${nextTargets[0]}`);
+            }
+          }}
+        />
         {generationMode === 'sarvam' && <div className="field-label">
           <label htmlFor="speaker-count">Number of speakers in the source audio</label>
           <input id="speaker-count" className="text-input" type="number" min="1" step="1" inputMode="numeric" value={speakerCount} onChange={event=>{setSpeakerCount(event.target.value);setSpeakerCountSource(event.target.value ? 'Manual' : '')}} placeholder="For example, 2"/>
