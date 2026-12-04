@@ -1335,10 +1335,12 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
         const startResponse = await fetch(withChannelId('/api/jobs/start', productId), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ originalB2Key: sourceB2Key, originalName: originalFile.name, sourceLanguage: source, targetLanguages, projectName: cleanProjectName, folderId: projectFolderId || null, videoType: workflowVideoType || selectedVideoType, numSpeakers: parsedSpeakerCount, channelId: productId }) });
         const startBody = await readApiJson(startResponse);
         if (!startResponse.ok) throw new Error(startBody.error || 'Could not start the server-side dubbing job.');
-        const title = cleanProjectName;
         const createdAt = new Date().toISOString();
-        const projects: Project[] = (startBody.projects as Array<{ jobId: string; targetLanguage: string }>).map(job => ({ title, source, target: job.targetLanguage, status: 'In progress', issues: 0, date: 'Just now', createdAt, updatedAt: createdAt, videoType: workflowVideoType || selectedVideoType, color: 'lilac', initials: title.slice(0, 2).toUpperCase(), jobId: job.jobId, folderId: projectFolderId || undefined, workflowMode: 'sarvam', workflowStage: 'sending_to_sarvam', voiceReviewCompleted: false, transcriptReviewCompleted: false, emailNotificationsEnabled: Boolean(startBody.emailNotificationsEnabled), notificationEmail: String(startBody.notificationEmail || ''), sourceDurationSeconds: measuredDurationSeconds || undefined }));
-        if (measuredDurationSeconds) projects.forEach(project => updateCostDuration(project.jobId || title, (measuredDurationSeconds / 60).toFixed(2), projectFolderId || null));
+        const projects: Project[] = (startBody.projects as Array<{ jobId: string; targetLanguage: string; projectName?: string }>).map(job => {
+          const title = job.projectName || `${source} to ${job.targetLanguage}`;
+          return { title, source, target: job.targetLanguage, status: 'In progress', issues: 0, date: 'Just now', createdAt, updatedAt: createdAt, videoType: workflowVideoType || selectedVideoType, color: 'lilac', initials: title.slice(0, 2).toUpperCase(), jobId: job.jobId, folderId: projectFolderId || undefined, workflowMode: 'sarvam', workflowStage: 'sending_to_sarvam', voiceReviewCompleted: false, transcriptReviewCompleted: false, emailNotificationsEnabled: Boolean(startBody.emailNotificationsEnabled), notificationEmail: String(startBody.notificationEmail || ''), sourceDurationSeconds: measuredDurationSeconds || undefined };
+        });
+        if (measuredDurationSeconds) projects.forEach(project => updateCostDuration(project.jobId || project.title, (measuredDurationSeconds / 60).toFixed(2), projectFolderId || null));
         setProjects(previous => [...projects, ...previous]);
         setModal(false); setOriginalFile(null); setDubbedFile(null); setProjectName(''); setSpeakerCount(''); setSpeakerCountSource(''); setPreparedOriginalB2Key(null); setSpeakerDetection(null); setSpeakerDetectionAttempted(false); setSpeakerDetectionError('');
         const backgroundLocation = startBody.runsOnVercel
@@ -1935,7 +1937,7 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
       {progressProject && typeof document !== 'undefined' && createPortal(<WorkflowProgressDock project={progressProject} onClose={()=>setProgressProjectId(null)} />, document.body)}
       {notice && <div className="toast"><Check size={16}/><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Dismiss"><X size={15}/></button></div>}
 
-      {modal && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&(!busy||canCancelSpeakerCheck))void closeNewProjectModal()}}><form className="create-modal" onSubmit={runAnalysis}>
+      {modal && <div className={`modal-backdrop${generationMode === 'sarvam' ? ' sarvam-form-backdrop' : ''}`} onMouseDown={e=>{if(e.target===e.currentTarget&&(!busy||canCancelSpeakerCheck))void closeNewProjectModal()}}><form className="create-modal" onSubmit={runAnalysis}>
         <button type="button" className="modal-close icon-btn" onClick={()=>{if(!busy||canCancelSpeakerCheck)void closeNewProjectModal()}} disabled={cancelingSpeakerCheck} aria-label="Close"><X size={18}/></button><div className="section-kicker">SARVAM DUBBING + AI QUALITY REVIEW</div><h2>{generationMode === 'sarvam' ? 'Generate a dub with Sarvam' : 'Review an existing dub'}</h2>
         {generationMode === 'existing' && <p className="modal-intro">Upload the original video and the dubbed version you want to review.</p>}
 

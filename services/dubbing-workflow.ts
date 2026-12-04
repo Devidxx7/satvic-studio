@@ -23,7 +23,7 @@ type JobInput = {
 };
 type GeneratedJobInput = Omit<JobInput, 'targetLanguage' | 'dbJobId'> & {
   targetLanguages: string[];
-  jobs: { targetLanguage: string; dbJobId: string }[];
+  jobs: { targetLanguage: string; projectName: string; dbJobId: string }[];
   numSpeakers: number;
 };
 

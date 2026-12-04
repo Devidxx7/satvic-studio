@@ -54,10 +54,23 @@ export async function POST(request: Request) {
       if (!folder || (folder.user_id !== user.id && !folder.is_shared)) return Response.json({ error: 'That folder is not available to your account.' }, { status: 404 });
       if (folder.video_type !== videoType) return Response.json({ error: 'Choose a folder that matches this video format.' }, { status: 400 });
     }
-    const rows = targetLanguages.map(targetLanguage => ({ user_id: user.id, channel_id: channelId, folder_id: folderId, video_type: videoType, project_name: projectName, original_name: originalName, source_language: sourceLanguage, target_language: targetLanguage, original_b2_key: originalB2Key, status: 'queued', workflow_mode: 'sarvam', workflow_stage: 'uploaded' }));
-    const { data: jobs, error: insertError } = await supabase.from('qa_jobs').insert(rows).select('id, target_language');
+    const rows = targetLanguages.map(targetLanguage => ({
+      user_id: user.id,
+      channel_id: channelId,
+      folder_id: folderId,
+      video_type: videoType,
+      project_name: `${sourceLanguage} to ${targetLanguage}`.slice(0, 120),
+      original_name: originalName,
+      source_language: sourceLanguage,
+      target_language: targetLanguage,
+      original_b2_key: originalB2Key,
+      status: 'queued',
+      workflow_mode: 'sarvam',
+      workflow_stage: 'uploaded',
+    }));
+    const { data: jobs, error: insertError } = await supabase.from('qa_jobs').insert(rows).select('id, target_language, project_name');
     if (insertError || !jobs || jobs.length !== targetLanguages.length) throw insertError || new Error('Could not save each target-language job to your history.');
-    const workflowJobs = jobs.map(job => ({ targetLanguage: job.target_language, dbJobId: job.id }));
+    const workflowJobs = jobs.map(job => ({ targetLanguage: job.target_language, projectName: job.project_name, dbJobId: job.id }));
     let run;
     try {
       run = await start(generateAndReview, [{ originalB2Key, originalName, sourceLanguage, targetLanguages, jobs: workflowJobs, numSpeakers, projectName, channelId, folderId, userId: user.id, notificationEmail: user.email || '' }]);
@@ -69,7 +82,7 @@ export async function POST(request: Request) {
     if (runUpdateError) throw runUpdateError;
     return Response.json({
       runId: run.runId,
-      projects: workflowJobs.map(job => ({ jobId: job.dbJobId, targetLanguage: job.targetLanguage })),
+      projects: workflowJobs.map(job => ({ jobId: job.dbJobId, targetLanguage: job.targetLanguage, projectName: job.projectName })),
       status: 'running',
       runsOnVercel: Boolean(process.env.VERCEL),
       emailNotificationsEnabled: Boolean(process.env.GMAIL_USER?.trim() && process.env.GMAIL_APP_PASSWORD?.trim() && user.email),
