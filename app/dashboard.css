@@ -1247,6 +1247,8 @@ body:has(.app-shell) { overflow: hidden; background: #f2f3f1; }
 .app-shell .folder-cost-estimate-trigger:hover,.app-shell .folder-cost-estimate-trigger[aria-expanded="true"]{transform:translateY(-1px);border-color:#b9ccb9;background:#edf5ec}
 .app-shell .folder-share-trigger{display:inline-flex;min-height:39px;align-items:center;justify-content:center;gap:7px;padding:0 12px;border:1px solid #dce5dc;border-radius:9px;background:#f6faf5;color:#47644b;font:500 11px "Matter";white-space:nowrap;cursor:pointer;transition:background .16s,border-color .16s,transform .16s}
 .app-shell .folder-share-trigger:hover,.app-shell .folder-share-trigger[aria-pressed="true"]{transform:translateY(-1px);border-color:#b9ccb9;background:#edf5ec}
+.app-shell .folder-share-trigger[aria-pressed="true"]{border-color:#527554;background:#527554;color:#fff}
+.app-shell .folder-share-trigger[aria-pressed="true"]:hover{border-color:#426345;background:#426345;color:#fff}
 .app-shell .folder-share-trigger:disabled{opacity:.65;cursor:wait}
 .shared-folder-readonly .project-actions,.shared-folder-readonly .archive-actions{display:none!important}
 .folder-delete-backdrop{z-index:120}
@@ -1640,6 +1642,7 @@ body:has(.app-shell.product-satvic-fluid[data-mode=dark]){background-color:#0d11
 .app-shell.product-satvic-fluid[data-mode=dark] :is(.folder-type-column>header,.qa-flow-steps li,.project-toolbar,.project-table-row,.cost-project-table th){border-color:var(--studio-dark-border)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] :is(.folder-type-column>header>span,.heading-count,.queue-count,.metric-icon,.icon-coral,.icon-green,.icon-blue,.severity-mark,.outcome-mark,.language-bubbles span,.project-thumb,.account-mode-switch,.folder-create-icon,.qa-flow-brand,.community-map-state-list button){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-raised)!important;color:var(--studio-dark-text)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] :is(.folder-library-card,.workspace-folder,.secondary-btn,.icon-btn,.filter-btn,.project-download-button,.tab,.project-open,.row-more,.notification-open,.notification-delete,.cost-refresh-button,.cost-estimate-footer button,.detail-actions button:not(.primary-btn),.qa-flow-action,.folder-back-button,.folder-rename-trigger,.folder-delete-trigger,.folder-cost-estimate-trigger,.folder-share-trigger,.workflow-project-option){border-color:var(--studio-dark-border)!important;background:var(--studio-dark-raised)!important;color:var(--studio-dark-text)!important}
+.app-shell.product-satvic-fluid[data-mode=dark] .folder-share-trigger[aria-pressed="true"]{border-color:#6c956e!important;background:#527554!important;color:#fff!important}
 .app-shell.product-satvic-fluid[data-mode=dark] :is(.account-menu-option,.account-mode-option,.account-theme-option,.rail-workspace,.rail-product,.rail-account,.drawer-workspace,.drawer-product,.drawer-account,.nav-item,.tab,.text-action,.queue-link){background:transparent!important}
 .app-shell.product-satvic-fluid[data-mode=dark] :is(.folder-type-column>header small,.workspace-folder>small,.folder-library-card small,.folder-type-empty,.folder-library-empty>span,.project-table-name small,.project-created-cell,.cost-project-table td,.cost-project-table td:first-child small,.metric-caption,.metric-context,.metric-change,.metric-foot,.community-map-state-summary span,.community-map-attribution){color:var(--studio-dark-muted)!important}
 .app-shell.product-satvic-fluid[data-mode=dark] :is(.folder-type-column>header>span,.heading-count,.queue-count,.account-theme-options,.account-theme-option[aria-checked=true],.cost-rate-details,.cost-estimate-summary article,.workspace-folder.active){background:var(--studio-dark-raised)!important}
@@ -2247,6 +2250,7 @@ html:has(.app-shell.product-video-manager[data-mode=dark]),body:has(.app-shell.p
 .youtube-publish-group select{width:100%;min-width:0;height:39px;padding:0 10px;border:1px solid #dfe7dd;border-radius:8px;background:#fff;color:#465548;font:400 11px "Matter",sans-serif}
 .youtube-publish-status{display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid #dce8dc;border-radius:9px;background:#f2f7f1;color:#456348;font:500 11px/1.5 "Matter",sans-serif}
 .youtube-publish-status>span{font-weight:700}
+.youtube-publish-dev-note{margin:0;padding:9px 11px;border:1px solid #e3e8e1;border-radius:8px;background:#f5f7f3;color:#667163;font:400 10px/1.45 "Matter",sans-serif}
 .youtube-publish-results{display:grid;gap:7px}
 .youtube-publish-result{display:flex;align-items:flex-start;gap:8px;padding:9px 10px;border:1px solid #e1e9df;border-radius:8px;background:#fff;color:#547256}
 .youtube-publish-result.failed{border-color:#ecd8d5;background:#fff8f7;color:#9c4c45}

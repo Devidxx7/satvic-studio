@@ -1828,8 +1828,8 @@ export default function SatvicFluidDashboard({ productId, initialAccountEmail = 
               {activeFolderId && <>
                 <button type="button" className="folder-back-button" onClick={()=>{setActiveFolderId(null);setActiveTab('All projects')}}><ArrowLeft size={15}/> Back to projects</button>
                 {activeFolder?.is_owner && <>
-                  <button type="button" className="folder-share-trigger" onClick={()=>void toggleActiveFolderSharing()} disabled={sharingFolderId===activeFolder.id} aria-pressed={activeFolder.is_shared}>
-                    <Share2 size={14}/>{sharingFolderId===activeFolder.id ? 'Saving…' : activeFolder.is_shared ? 'Shared with all' : 'Share to all'}
+                  <button type="button" className="folder-share-trigger" onClick={()=>void toggleActiveFolderSharing()} disabled={sharingFolderId===activeFolder.id} aria-label={activeFolder.is_shared ? 'Unshare folder from everyone' : 'Share folder with everyone'} title={activeFolder.is_shared ? 'Unshare folder from everyone' : 'Share folder with everyone'} aria-pressed={activeFolder.is_shared}>
+                    <Share2 size={14}/>{sharingFolderId===activeFolder.id ? 'Saving…' : activeFolder.is_shared ? 'Unshare' : 'Share to all'}
                   </button>
                   <button type="button" className="folder-rename-trigger" onClick={()=>{setRenameFolderName(activeFolder.name);setRenameFolderError('');setRenameFolderOpen(true)}}><Pencil size={14}/> Rename folder</button>
                   <button type="button" className="folder-delete-trigger" onClick={()=>setFolderDeleteConfirmOpen(true)}><Trash2 size={14}/> Delete folder</button>
